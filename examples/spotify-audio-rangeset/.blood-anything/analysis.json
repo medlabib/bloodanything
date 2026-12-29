@@ -1,0 +1,419 @@
+{
+  "schema_version": 1,
+  "project_root": "/home/antigravity/blood-anything/examples/spotify-audio-rangeset",
+  "lang": "typescript",
+  "profiled": false,
+  "profile_command": null,
+  "units": [
+    {
+      "unit_id": "rangeset.py::RangeSet",
+      "slug": "rangeset_py_rangeset",
+      "lang": "python",
+      "file": "rangeset.py",
+      "symbol": "RangeSet",
+      "start_line": 22,
+      "end_line": 98,
+      "loc": 77,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "RangeSet",
+        "len",
+        "list",
+        "range",
+        "res.subtract_range_set",
+        "self.add_range",
+        "self.ranges.append",
+        "self.ranges.insert",
+        "self.ranges.pop",
+        "self.subtract_range",
+        "sum"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 102.66666666666667,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "RangeSet.__init__",
+          "start_line": 27,
+          "end_line": 28,
+          "params": [
+            {
+              "name": "initial",
+              "source_type": "list[list[int]] | None",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": true,
+          "class_name": "RangeSet",
+          "detected_effects": [],
+          "can_throw": false
+        },
+        {
+          "name": "RangeSet.total_len",
+          "start_line": 30,
+          "end_line": 31,
+          "params": [],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": true,
+          "class_name": "RangeSet",
+          "detected_effects": [],
+          "can_throw": false
+        },
+        {
+          "name": "RangeSet.contained_length_from_value",
+          "start_line": 33,
+          "end_line": 39,
+          "params": [
+            {
+              "name": "value",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": true,
+          "class_name": "RangeSet",
+          "detected_effects": [],
+          "can_throw": false
+        },
+        {
+          "name": "RangeSet.add_range",
+          "start_line": 41,
+          "end_line": 61,
+          "params": [
+            {
+              "name": "start",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "length",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": true,
+          "class_name": "RangeSet",
+          "detected_effects": [],
+          "can_throw": false
+        },
+        {
+          "name": "RangeSet.add_range_set",
+          "start_line": 63,
+          "end_line": 65,
+          "params": [
+            {
+              "name": "other",
+              "source_type": "RangeSet",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": true,
+          "class_name": "RangeSet",
+          "detected_effects": [],
+          "can_throw": false
+        },
+        {
+          "name": "RangeSet.subtract_range",
+          "start_line": 67,
+          "end_line": 89,
+          "params": [
+            {
+              "name": "start",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "length",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": true,
+          "class_name": "RangeSet",
+          "detected_effects": [],
+          "can_throw": false
+        },
+        {
+          "name": "RangeSet.subtract_range_set",
+          "start_line": 91,
+          "end_line": 93,
+          "params": [
+            {
+              "name": "other",
+              "source_type": "RangeSet",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": true,
+          "class_name": "RangeSet",
+          "detected_effects": [],
+          "can_throw": false
+        },
+        {
+          "name": "RangeSet.minus",
+          "start_line": 95,
+          "end_line": 98,
+          "params": [
+            {
+              "name": "other",
+              "source_type": "RangeSet",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "RangeSet",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": true,
+          "class_name": "RangeSet",
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "rangeset.ts::simulateAudioStream",
+      "slug": "rangeset_ts_simulateaudiostream",
+      "lang": "typescript",
+      "file": "rangeset.ts",
+      "symbol": "simulateAudioStream",
+      "start_line": 188,
+      "end_line": 242,
+      "loc": 55,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Array.isArray",
+        "JSON.parse",
+        "JSON.stringify",
+        "events.push",
+        "isSafeInt",
+        "simulateParsed"
+      ],
+      "external_imports": [],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 82.5,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "simulateAudioStream",
+          "start_line": 188,
+          "end_line": 242,
+          "params": [
+            {
+              "name": "payloadJson",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "string",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "rangeset.py::simulate_audio_stream",
+      "slug": "rangeset_py_simulate_audio_stream",
+      "lang": "python",
+      "file": "rangeset.py",
+      "symbol": "simulate_audio_stream",
+      "start_line": 101,
+      "end_line": 177,
+      "loc": 77,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "RangeSet",
+        "ValueError",
+        "_is_int",
+        "data.get",
+        "downloaded.add_range",
+        "downloaded.contained_length_from_value",
+        "downloaded.subtract_range",
+        "downloaded.total_len",
+        "ev.get",
+        "isinstance",
+        "json.dumps",
+        "json.loads",
+        "len",
+        "min",
+        "probe.add_range",
+        "probe.minus",
+        "probe.minus(downloaded).minus",
+        "requested.add_range_set",
+        "requested.subtract_range",
+        "requested.total_len",
+        "unfetched.total_len"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 77.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "simulate_audio_stream",
+          "start_line": 101,
+          "end_line": 177,
+          "params": [
+            {
+              "name": "payload_json",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "rangeset.ts::simulateParsed",
+      "slug": "rangeset_ts_simulateparsed",
+      "lang": "typescript",
+      "file": "rangeset.ts",
+      "symbol": "simulateParsed",
+      "start_line": 139,
+      "end_line": 186,
+      "loc": 48,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Math.min",
+        "downloaded.addRange",
+        "downloaded.containedLengthFromValue",
+        "downloaded.ranges.slice",
+        "downloaded.subtractRange",
+        "downloaded.totalLen",
+        "probe.addRange",
+        "probe.minus",
+        "probe.minus(downloaded).minus",
+        "requested.addRangeSet",
+        "requested.subtractRange",
+        "requested.totalLen",
+        "unfetched.totalLen"
+      ],
+      "external_imports": [],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 72.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "simulateParsed",
+          "start_line": 139,
+          "end_line": 186,
+          "params": [
+            {
+              "name": "input",
+              "source_type": "StreamInput",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "StreamSummary",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "rangeset.ts::isSafeInt",
+      "slug": "rangeset_ts_issafeint",
+      "lang": "typescript",
+      "file": "rangeset.ts",
+      "symbol": "isSafeInt",
+      "start_line": 27,
+      "end_line": 29,
+      "loc": 3,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Number.isSafeInteger"
+      ],
+      "external_imports": [],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 3.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "isSafeInt",
+          "start_line": 27,
+          "end_line": 29,
+          "params": [
+            {
+              "name": "v",
+              "source_type": "unknown",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "v is number",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    }
+  ]
+}

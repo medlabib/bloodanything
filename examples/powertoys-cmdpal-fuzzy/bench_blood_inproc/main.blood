@@ -1,0 +1,281 @@
+// Pure in-process benchmark binary for Blood PowerToys FuzzyStringMatcher.
+// Zero FFI / zero JSON serde inside the timed loop; reads 8-input ring over stdin.
+namespace bench_powertoys_inproc;
+
+struct QueryInput {
+    query: str
+    contig: bool
+    limit: u64
+    items: Vec<str>
+}
+
+struct MatchEntry {
+    idx: u64
+    score: i64
+    pos: Vec<u64>
+}
+
+struct RankResult {
+    hits: u64
+    top: Vec<MatchEntry>
+}
+
+fn fold_char(c: u32) -> u32 {
+    if c == 92u32 { return 47u32 }
+    if (c >= 97u32 && c <= 122u32) || (c >= 224u32 && c <= 254u32 && c != 247u32) { return c - 32u32 }
+    c
+}
+
+fn is_upper(c: u32) -> bool {
+    (c >= 65u32 && c <= 90u32) || (c >= 192u32 && c <= 222u32 && c != 215u32) || c == 304u32
+}
+
+fn char_score(q_raw: u32, has_prev: bool, t_prev: u32, t_curr: u32, seq_len: i64) -> i64 {
+    let s = 1i64 + (if seq_len > 0i64 { seq_len * 5i64 } else { 0i64 }) + (if q_raw == t_curr { 1i64 } else { 0i64 })
+    if !has_prev { return s + 8i64 }
+    if t_prev == 47u32 || t_prev == 92u32 { return s + 5i64 }
+    if t_prev == 95u32 || t_prev == 45u32 || t_prev == 46u32 || t_prev == 32u32 || t_prev == 39u32 || t_prev == 34u32 || t_prev == 58u32 { return s + 4i64 }
+    if seq_len == 0i64 && is_upper(t_curr) { return s + 2i64 }
+    s
+}
+
+fn can_subseq(qf: Vec<u32>, tf: Vec<u32>) -> bool {
+    let qi: u64 = 0u64
+    let ql = qf.len()
+    for ti: u64 in 0..tf.len() {
+        if qi < ql && qf[qi] == tf[ti] { qi += 1u64 }
+    }
+    qi == ql
+}
+
+fn score_non_contig(qr: Vec<u32>, qf: Vec<u32>, tr: Vec<u32>, tf: Vec<u32>, mut out_pos: Vec<u64>) -> i64 {
+    let ql = qr.len()
+    let tl = tr.len()
+    if ql == 0u64 || tl < ql || !can_subseq(qf, tf) { return 0i64 }
+    let area = ql * tl
+    if area == 0u64 || area > 2147483647u64 { return 0i64 }
+    let words = Vec.filled<u64>((area + 63u64) >> 6u64, 0u64)
+    let scores = Vec.filled<i64>(tl, 0i64)
+    let lens = Vec.filled<i64>(tl, 0i64)
+    for qi: u64 in 0..ql {
+        let left: i64 = 0i64
+        let diag: i64 = 0i64
+        let dseq: i64 = 0i64
+        let rb = qi * tl
+        for ti: u64 in 0..tl {
+            let up = scores[ti]
+            let useq = lens[ti]
+            let cs: i64 = 0i64
+            if (diag != 0i64 || qi == 0u64) && qf[qi] == tf[ti] {
+                cs = char_score(qr[qi], ti != 0u64, if ti != 0u64 { tr[ti - 1u64] } else { 0u32 }, tr[ti], dseq)
+            }
+            let cand = diag + cs
+            if cs != 0i64 && cand >= left {
+                scores[ti] = cand
+                lens[ti] = dseq + 1i64
+                let bi = rb + ti
+                words[bi >> 6u64] = words[bi >> 6u64] | (1u64 << (bi & 63u64))
+            } else {
+                scores[ti] = left
+                lens[ti] = 0i64
+            }
+            left = scores[ti]
+            diag = up
+            dseq = useq
+        }
+        if left == 0i64 { return 0i64 }
+    }
+    let fin = scores[tl - 1u64]
+    if fin == 0i64 { return 0i64 }
+    let q = ql - 1u64
+    let t = tl - 1u64
+    while true {
+        let bi = q * tl + t
+        if ((words[bi >> 6u64] >> (bi & 63u64)) & 1u64) == 0u64 {
+            if t == 0u64 { break }
+            t -= 1u64
+        } else {
+            out_pos.push(t)
+            if q == 0u64 || t == 0u64 { break }
+            q -= 1u64
+            t -= 1u64
+        }
+    }
+    let lo: u64 = 0u64
+    let hi = out_pos.len()
+    while lo + 1u64 < hi {
+        out_pos.swap(lo, hi - 1u64)
+        lo += 1u64
+        hi -= 1u64
+    }
+    fin
+}
+
+fn score_contig(qr: Vec<u32>, qf: Vec<u32>, tr: Vec<u32>, tf: Vec<u32>, mut out_pos: Vec<u64>) -> i64 {
+    let ql = qr.len()
+    let tl = tr.len()
+    if ql == 0u64 || tl < ql { return 0i64 }
+    let best: i64 = 0i64
+    let best_s: u64 = 0u64
+    let found = false
+    for st: u64 in 0..(tl - ql + 1u64) {
+        let ok = true
+        for i: u64 in 0..ql {
+            if tf[st + i] != qf[i] { ok = false; break }
+        }
+        if !ok { continue }
+        let sc: i64 = 0i64
+        for i: u64 in 0..ql {
+            let ti = st + i
+            sc += char_score(qr[i], ti != 0u64, if ti != 0u64 { tr[ti - 1u64] } else { 0u32 }, tr[ti], i.to_i64())
+        }
+        if sc >= best { best = sc; best_s = st; found = true }
+    }
+    if !found || best == 0i64 { return 0i64 }
+    for i: u64 in 0..ql { out_pos.push(best_s + i) }
+    best
+}
+
+fn rank_parsed(input: QueryInput) -> RankResult {
+    let qr = Vec.new<u32>()
+    let qf = Vec.new<u32>()
+    for c: u32 in input.query.chars() { qr.push(c); qf.push(fold_char(c)) }
+    let matches = Vec.new<MatchEntry>()
+    let tr = Vec.new<u32>()
+    let tf = Vec.new<u32>()
+    for i: u64 in 0..input.items.len() {
+        tr.clear()
+        tf.clear()
+        for c: u32 in input.items[i].chars() { tr.push(c); tf.push(fold_char(c)) }
+        let pos = Vec.new<u64>()
+        let sc = if input.contig { score_contig(qr, qf, tr, tf, mut pos) } else { score_non_contig(qr, qf, tr, tf, mut pos) }
+        if sc > 0i64 { matches.push(MatchEntry { idx: i, score: sc, pos }) }
+    }
+    for i: u64 in 1..matches.len() {
+        let j = i
+        while j > 0u64 && (matches[j].score > matches[j - 1u64].score || (matches[j].score == matches[j - 1u64].score && matches[j].idx < matches[j - 1u64].idx)) {
+            matches.swap(j - 1u64, j)
+            j -= 1u64
+        }
+    }
+    let hits = matches.len()
+    let take = if hits < input.limit { hits } else { input.limit }
+    let top = Vec.with_capacity<MatchEntry>(take)
+    for i: u64 in 0..take {
+        let pcopy = Vec.with_capacity<u64>(matches[i].pos.len())
+        for pi: u64 in 0..matches[i].pos.len() { pcopy.push(matches[i].pos[pi]) }
+        top.push(MatchEntry { idx: matches[i].idx, score: matches[i].score, pos: pcopy })
+    }
+    RankResult { hits, top }
+}
+
+@overflow(wrap)
+fn rotl64(x: u64, shift: u64) -> u64 { (x << shift) | (x >> (64u64 - shift)) }
+
+@overflow(wrap)
+fn compute_checksum(res: RankResult) -> u64 {
+    let h = res.hits * 0x9e3779b97f4a7c15u64
+    for i: u64 in 0..res.top.len() {
+        h = rotl64(h, 7u64) ^ (res.top[i].idx * 0xbf58476d1ce4e5b9u64)
+        h = rotl64(h, 11u64) ^ (res.top[i].score.to_u64() * 0x94d049bb133111ebu64)
+        for pi: u64 in 0..res.top[i].pos.len() {
+            h = h * 31u64 + res.top[i].pos[pi]
+        }
+    }
+    h
+}
+
+@overflow(wrap)
+fn add_wrap(a: u64, b: u64) -> u64 { a + b }
+
+fn parse_line(line: str) -> QueryInput fails { std.json.Bad } {
+    let v = std.json.Value.parse(line)?
+    let query = if v.get_view("query") is .Some(x) { x.as_str() ?? "" } else { "" }
+    let contig = if v.get_view("contiguous") is .Some(x) { x.as_bool() ?? false } else { false }
+    let limit = if v.get_view("limit") is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 }
+    let items = Vec.new<str>()
+    if v.get_view("items") is .Some(arr) {
+        for i: u64 in 0..arr.len() {
+            if arr.at_view(i) is .Some(el) {
+                if el.as_str() is .Some(s) { items.push(s) }
+            }
+        }
+    }
+    QueryInput { query, contig, limit, items }
+}
+
+fn read_line(mut pending: std.bytes.Bytes) -> Option<str> needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    while true {
+        let bv = pending.view_of()
+        for i: u64 in 0..bv.len() {
+            if bv[i] == 10u8 {
+                let line_b = std.bytes.Bytes.with_capacity(i)
+                line_b.push_bytes(bv[0..i])
+                let rest_b = std.bytes.Bytes.with_capacity(bv.len() - i - 1u64)
+                if i + 1u64 < bv.len() { rest_b.push_bytes(bv[(i + 1u64)..bv.len()]) }
+                pending = rest_b
+                return .Some(line_b.to_str()?)
+            }
+        }
+        let chunk = std.bytes.Bytes.with_capacity(4096u64)
+        let nread = std.sys.Stdio.read_in(mut chunk)?
+        if nread == 0u64 {
+            if pending.is_empty() { return .None }
+            let s = pending.to_str()?
+            pending = std.bytes.Bytes.new()
+            return .Some(s)
+        }
+        pending.push_bytes(chunk.view_of())
+    }
+    .None
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad, std.Overflow } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let warmup: u64 = if args.len() > 0u64 { std.num.parse_u64(args[0])? } else { 50u64 }
+        let pending = std.bytes.Bytes.new()
+        let inputs = Vec.new<QueryInput>()
+        while true {
+            if read_line(mut pending)? is .Some(line) {
+                let t = line.trim()
+                if t == "---" { break }
+                if !t.is_empty() { inputs.push(parse_line(t)?) }
+            } else { break }
+        }
+        let n = inputs.len()
+        let warm_chk: u64 = 0u64
+        for _: u64 in 0..warmup {
+            for i: u64 in 0..n {
+                warm_chk = warm_chk ^ compute_checksum(rank_parsed(inputs[i]))
+            }
+        }
+        let _ = warm_chk.black_box()
+        let rb = std.bytes.Bytes.new()
+        rb.push_str("READY\n")
+        std.sys.Stdio.write_out(rb.view_of())?
+
+        while true {
+            if read_line(mut pending)? is .Some(line) {
+                let t = line.trim()
+                if t == "QUIT" || t.is_empty() { break }
+                let iters = std.num.parse_u64(t)?
+                let batch_chk: u64 = 0u64
+                let t0 = std.perf.now_ns()
+                for i: u64 in 0..iters {
+                    let idx = i % n
+                    let _ = idx.black_box()
+                    batch_chk = add_wrap(batch_chk, compute_checksum(rank_parsed(inputs[idx])))
+                }
+                let t1 = std.perf.now_ns()
+                let kept_chk = batch_chk.black_box()
+                let out = std.bytes.Bytes.new()
+                out.push_u64(t1 - t0)
+                out.push_str(" ")
+                out.push_u64(kept_chk)
+                out.push_str("\n")
+                std.sys.Stdio.write_out(out.view_of())?
+            } else { break }
+        }
+    }
+}

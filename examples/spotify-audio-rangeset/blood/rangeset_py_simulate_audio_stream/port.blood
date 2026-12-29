@@ -1,0 +1,258 @@
+// Port of `rangeset.py::simulate_audio_stream` (examples/spotify-audio-rangeset/rangeset.py)
+// Modeled on librespot `audio/src/range_set.rs` @ 15e02e86c72d96dd39d548e3749f00abe39ffdde.
+namespace ba.rangeset_py_simulate_audio_stream;
+
+@derive(Eq, Show)
+pub struct PortError {
+    pub error_type: str
+    pub message: str
+}
+
+struct Range {
+    start: u64
+    length: u64
+}
+
+struct RangeSet {
+    ranges: Vec<Range>
+}
+
+fn rs_new() -> RangeSet { RangeSet { ranges: Vec.new<Range>() } }
+
+fn rs_clone(rs: RangeSet) -> RangeSet {
+    let out = Vec.with_capacity<Range>(rs.ranges.len())
+    for i: u64 in 0..rs.ranges.len() {
+        out.push(Range { start: rs.ranges[i].start, length: rs.ranges[i].length })
+    }
+    RangeSet { ranges: out }
+}
+
+fn rs_insert_at(mut rs: RangeSet, idx: u64, start: u64, length: u64) {
+    let j = rs.ranges.len()
+    rs.ranges.push(Range { start: 0u64, length: 0u64 })
+    while j > idx {
+        rs.ranges[j] = Range { start: rs.ranges[j - 1u64].start, length: rs.ranges[j - 1u64].length }
+        j -= 1u64
+    }
+    rs.ranges[idx] = Range { start, length }
+}
+
+fn rs_remove_at(mut rs: RangeSet, idx: u64) -> Range {
+    let rem = Range { start: rs.ranges[idx].start, length: rs.ranges[idx].length }
+    let n = rs.ranges.len()
+    let j = idx
+    while j + 1u64 < n {
+        rs.ranges[j] = Range { start: rs.ranges[j + 1u64].start, length: rs.ranges[j + 1u64].length }
+        j += 1u64
+    }
+    let _ = try rs.ranges.pop()
+    rem
+}
+
+fn rs_total_len(rs: RangeSet) -> u64 {
+    let total: u64 = 0u64
+    for i: u64 in 0..rs.ranges.len() { total += rs.ranges[i].length }
+    total
+}
+
+fn rs_contained_from(rs: RangeSet, value: u64) -> u64 {
+    for i: u64 in 0..rs.ranges.len() {
+        let s = rs.ranges[i].start
+        let e = s + rs.ranges[i].length
+        if value < s { return 0u64 }
+        if s <= value && value < e { return e - value }
+    }
+    0u64
+}
+
+fn rs_add_range(mut rs: RangeSet, start: u64, length: u64) {
+    if length == 0u64 { return }
+    let end = start + length
+    let count = rs.ranges.len()
+    for i: u64 in 0..count {
+        let cs = rs.ranges[i].start
+        let ce = cs + rs.ranges[i].length
+        if end < cs {
+            rs_insert_at(mut rs, i, start, length)
+            return
+        }
+        if start <= ce && cs <= end {
+            let ns = start
+            let ne = end
+            while i < rs.ranges.len() && rs.ranges[i].start <= ne {
+                let c = rs_remove_at(mut rs, i)
+                let ce2 = c.start + c.length
+                if c.start < ns { ns = c.start }
+                if ce2 > ne { ne = ce2 }
+            }
+            rs_insert_at(mut rs, i, ns, ne - ns)
+            return
+        }
+    }
+    rs.ranges.push(Range { start, length })
+}
+
+fn rs_add_set(mut rs: RangeSet, other: RangeSet) {
+    for i: u64 in 0..other.ranges.len() {
+        rs_add_range(mut rs, other.ranges[i].start, other.ranges[i].length)
+    }
+}
+
+fn rs_sub_range(mut rs: RangeSet, start: u64, length: u64) {
+    if length == 0u64 { return }
+    let end = start + length
+    let init_len = rs.ranges.len()
+    for i: u64 in 0..init_len {
+        let cs = rs.ranges[i].start
+        let ce = cs + rs.ranges[i].length
+        if end <= cs { return }
+        if start <= cs && cs < end {
+            while i < rs.ranges.len() && rs.ranges[i].start + rs.ranges[i].length <= end {
+                let _ = rs_remove_at(mut rs, i)
+            }
+            if i < rs.ranges.len() && rs.ranges[i].start < end {
+                rs.ranges[i].length -= end - rs.ranges[i].start
+                rs.ranges[i].start = end
+            }
+            return
+        }
+        if end < ce {
+            let left_len = start - cs
+            rs.ranges[i] = Range { start: end, length: ce - end }
+            rs_insert_at(mut rs, i, cs, left_len)
+            return
+        }
+        if start < ce { rs.ranges[i].length = start - cs }
+    }
+}
+
+fn rs_minus(rs: RangeSet, other: RangeSet) -> RangeSet {
+    let out = rs_clone(rs)
+    for i: u64 in 0..other.ranges.len() {
+        rs_sub_range(mut out, other.ranges[i].start, other.ranges[i].length)
+    }
+    out
+}
+
+fn bad(msg: str) -> PortError { PortError { error_type: "ValueError", message: msg.clone() } }
+
+fn get_strict_u64(v: view std.json.Value) -> Option<u64> {
+    if !v.is_number() { return .None }
+    let encoded = std.json.Value.encode(v.clone())
+    if encoded.contains(".") || encoded.contains("e") || encoded.contains("E") { return .None }
+    v.as_u64()
+}
+
+fn json_quote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    b.to_str() ?? "\"\""
+}
+
+pub fn dispatch(fn_name: str, args_json: str) -> str fails { PortError } {
+    if fn_name == "simulate_audio_stream" { return port_simulate_audio_stream(args_json)? }
+    fail PortError { error_type: "UnknownFunction", message: "unknown function: $fn_name" }
+}
+
+fn get_req_u64(obj: view std.json.Value, key: str, err_msg: str) -> u64 fails { PortError } {
+    if obj.get_view(key) is .Some(v) {
+        if get_strict_u64(v) is .Some(n) { return n }
+    }
+    fail bad(err_msg)
+}
+
+fn port_simulate_audio_stream(args_json: str) -> str fails { PortError } {
+    let args_val = try { std.json.Value.parse(args_json)? } catch { _ => fail bad("invalid argument envelope") }
+    let raw_json = match args_val.at_view(0u64) {
+        .Some(v) => match v.as_str() {
+            .Some(s) => s,
+            .None => fail PortError { error_type: "TypeError", message: "expected str argument" },
+        },
+        .None => fail PortError { error_type: "TypeError", message: "missing argument 0" },
+    }
+    let parsed = try { std.json.Value.parse(raw_json)? } catch { _ => fail bad("invalid JSON payload") }
+    if !parsed.is_object() { fail bad("expected JSON object") }
+
+    let file_size = get_req_u64(parsed, "file_size", "invalid file_size")?
+    if file_size < 1u64 || file_size > 1073741824u64 { fail bad("invalid file_size") }
+    let read_ahead = get_req_u64(parsed, "read_ahead", "invalid read_ahead")?
+    if read_ahead > file_size { fail bad("invalid read_ahead") }
+
+    let downloaded = rs_new()
+    let requested = rs_new()
+    let cursor: u64 = 0u64
+    let gaps: u64 = 0u64
+    let ready: u64 = 0u64
+    let peak: u64 = 0u64
+
+    if parsed.get_view("events") is .Some(events_val) {
+        if !events_val.is_array() { fail bad("invalid events") }
+        let ev_count = events_val.len()
+        for ei: u64 in 0..ev_count {
+            if events_val.at_view(ei) is .Some(ev) {
+                if !ev.is_object() { fail bad("invalid events") }
+                let op = ""
+                if ev.get_view("op") is .Some(ov) {
+                    if ov.as_str() is .Some(s) { op = s } else { fail bad("invalid event") }
+                } else { fail bad("invalid event") }
+                if op == "req" || op == "recv" || op == "drop" || op == "evict" {
+                    let s = get_req_u64(ev, "start", "invalid event")?
+                    let l = get_req_u64(ev, "len", "invalid event")?
+                    if s > file_size || l > file_size - s { fail bad("invalid event") }
+                    if op == "req" {
+                        let probe = rs_new()
+                        rs_add_range(mut probe, s, l)
+                        rs_add_set(mut requested, rs_minus(probe, downloaded))
+                    } else if op == "recv" {
+                        rs_add_range(mut downloaded, s, l)
+                        rs_sub_range(mut requested, s, l)
+                    } else if op == "drop" {
+                        rs_sub_range(mut requested, s, l)
+                    } else {
+                        rs_sub_range(mut downloaded, s, l)
+                    }
+                } else if op == "seek" {
+                    let pv = get_req_u64(ev, "pos", "invalid event")?
+                    if pv > file_size { fail bad("invalid event") }
+                    cursor = pv
+                    let rem = file_size - cursor
+                    let w = if read_ahead < rem { read_ahead } else { rem }
+                    let probe = rs_new()
+                    rs_add_range(mut probe, cursor, w)
+                    gaps += rs_total_len(rs_minus(rs_minus(probe, downloaded), requested))
+                    if rs_contained_from(downloaded, cursor) >= w { ready += 1u64 }
+                } else { fail bad("invalid event") }
+                let cnt = downloaded.ranges.len()
+                if cnt > peak { peak = cnt }
+            }
+        }
+    } else { fail bad("invalid events") }
+
+    let out = std.bytes.Bytes.with_capacity(128u64)
+    out.push_str("{\"dl\":")
+    out.push_u64(rs_total_len(downloaded))
+    out.push_str(",\"req\":")
+    out.push_u64(rs_total_len(requested))
+    out.push_str(",\"n\":")
+    out.push_u64(downloaded.ranges.len())
+    out.push_str(",\"avail\":")
+    out.push_u64(rs_contained_from(downloaded, cursor))
+    out.push_str(",\"gaps\":")
+    out.push_u64(gaps)
+    out.push_str(",\"ready\":")
+    out.push_u64(ready)
+    out.push_str(",\"peak\":")
+    out.push_u64(peak)
+    out.push_str(",\"iv\":[")
+    let iv_n = if downloaded.ranges.len() < 8u64 { downloaded.ranges.len() } else { 8u64 }
+    for i: u64 in 0..iv_n {
+        if i > 0u64 { out.push_str(",") }
+        out.push_str("[")
+        out.push_u64(downloaded.ranges[i].start)
+        out.push_str(",")
+        out.push_u64(downloaded.ranges[i].length)
+        out.push_str("]")
+    }
+    out.push_str("]}")
+    json_quote(out.to_str() ?? "{}")
+}

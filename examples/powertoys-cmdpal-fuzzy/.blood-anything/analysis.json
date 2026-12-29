@@ -1,0 +1,927 @@
+{
+  "schema_version": 1,
+  "project_root": "/home/antigravity/blood-anything/examples/powertoys-cmdpal-fuzzy",
+  "lang": "typescript",
+  "profiled": false,
+  "profile_command": null,
+  "units": [
+    {
+      "unit_id": "fuzzy.ts::scoreNonContiguous",
+      "slug": "fuzzy_ts_scorenoncontiguous",
+      "lang": "typescript",
+      "file": "fuzzy.ts",
+      "symbol": "scoreNonContiguous",
+      "start_line": 76,
+      "end_line": 142,
+      "loc": 67,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "canMatchSubsequence",
+        "computeCharScore",
+        "positions.push",
+        "positions.reverse"
+      ],
+      "external_imports": [],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 134.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "scoreNonContiguous",
+          "start_line": 76,
+          "end_line": 142,
+          "params": [
+            {
+              "name": "qRaw",
+              "source_type": "Int32Array",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "qFold",
+              "source_type": "Int32Array",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "tRaw",
+              "source_type": "Int32Array",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "tFold",
+              "source_type": "Int32Array",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "[number, number[]]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.py::score_non_contiguous",
+      "slug": "fuzzy_py_score_non_contiguous",
+      "lang": "python",
+      "file": "fuzzy.py",
+      "symbol": "score_non_contiguous",
+      "start_line": 57,
+      "end_line": 117,
+      "loc": 61,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "can_match_subsequence",
+        "compute_char_score",
+        "len",
+        "positions.append",
+        "positions.reverse",
+        "range"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 81.33333333333333,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "score_non_contiguous",
+          "start_line": 57,
+          "end_line": 117,
+          "params": [
+            {
+              "name": "q_raw",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "q_fold",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "t_raw",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "t_fold",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "tuple[int, list[int]]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.ts::scoreContiguous",
+      "slug": "fuzzy_ts_scorecontiguous",
+      "lang": "typescript",
+      "file": "fuzzy.ts",
+      "symbol": "scoreContiguous",
+      "start_line": 144,
+      "end_line": 179,
+      "loc": 36,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "computeCharScore"
+      ],
+      "external_imports": [],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 72.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "scoreContiguous",
+          "start_line": 144,
+          "end_line": 179,
+          "params": [
+            {
+              "name": "qRaw",
+              "source_type": "Int32Array",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "qFold",
+              "source_type": "Int32Array",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "tRaw",
+              "source_type": "Int32Array",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "tFold",
+              "source_type": "Int32Array",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "[number, number[]]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.py::rank_commands",
+      "slug": "fuzzy_py_rank_commands",
+      "lang": "python",
+      "file": "fuzzy.py",
+      "symbol": "rank_commands",
+      "start_line": 153,
+      "end_line": 181,
+      "loc": 29,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "_is_int",
+        "all",
+        "data.get",
+        "enumerate",
+        "isinstance",
+        "json.dumps",
+        "json.loads",
+        "len",
+        "matches.append",
+        "matches.sort",
+        "score_fuzzy_with_positions"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 29.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "rank_commands",
+          "start_line": 153,
+          "end_line": 181,
+          "params": [
+            {
+              "name": "payload_json",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.py::score_contiguous",
+      "slug": "fuzzy_py_score_contiguous",
+      "lang": "python",
+      "file": "fuzzy.py",
+      "symbol": "score_contiguous",
+      "start_line": 120,
+      "end_line": 140,
+      "loc": 21,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "compute_char_score",
+        "len",
+        "list",
+        "range"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 28.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "score_contiguous",
+          "start_line": 120,
+          "end_line": 140,
+          "params": [
+            {
+              "name": "q_raw",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "q_fold",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "t_raw",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "t_fold",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "tuple[int, list[int]]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.ts::rankCommands",
+      "slug": "fuzzy_ts_rankcommands",
+      "lang": "typescript",
+      "file": "fuzzy.ts",
+      "symbol": "rankCommands",
+      "start_line": 195,
+      "end_line": 222,
+      "loc": 28,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Array.isArray",
+        "JSON.parse",
+        "JSON.stringify",
+        "Number.isSafeInteger",
+        "obj.items.every",
+        "rankParsed"
+      ],
+      "external_imports": [],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 28.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "rankCommands",
+          "start_line": 195,
+          "end_line": 222,
+          "params": [
+            {
+              "name": "payloadJson",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "string",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.ts::rankParsed",
+      "slug": "fuzzy_ts_rankparsed",
+      "lang": "typescript",
+      "file": "fuzzy.ts",
+      "symbol": "rankParsed",
+      "start_line": 181,
+      "end_line": 193,
+      "loc": 13,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "matches.push",
+        "matches.slice",
+        "matches.sort",
+        "scoreContiguous",
+        "scoreNonContiguous",
+        "toCodeUnits"
+      ],
+      "external_imports": [],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 19.5,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "rankParsed",
+          "start_line": 181,
+          "end_line": 193,
+          "params": [
+            {
+              "name": "input",
+              "source_type": "RankInput",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "RankResult",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.ts::computeCharScore",
+      "slug": "fuzzy_ts_computecharscore",
+      "lang": "typescript",
+      "file": "fuzzy.ts",
+      "symbol": "computeCharScore",
+      "start_line": 35,
+      "end_line": 53,
+      "loc": 19,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "isUpper"
+      ],
+      "external_imports": [],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 19.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "computeCharScore",
+          "start_line": 35,
+          "end_line": 53,
+          "params": [
+            {
+              "name": "qRaw",
+              "source_type": "number",
+              "blood_type": "f64"
+            },
+            {
+              "name": "hasPrev",
+              "source_type": "boolean",
+              "blood_type": "bool"
+            },
+            {
+              "name": "tPrev",
+              "source_type": "number",
+              "blood_type": "f64"
+            },
+            {
+              "name": "tCurr",
+              "source_type": "number",
+              "blood_type": "f64"
+            },
+            {
+              "name": "seqLen",
+              "source_type": "number",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "number",
+          "return_blood_type": "f64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.ts::toCodeUnits",
+      "slug": "fuzzy_ts_tocodeunits",
+      "lang": "typescript",
+      "file": "fuzzy.ts",
+      "symbol": "toCodeUnits",
+      "start_line": 64,
+      "end_line": 74,
+      "loc": 11,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "foldChar",
+        "s.charCodeAt"
+      ],
+      "external_imports": [],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 16.5,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "toCodeUnits",
+          "start_line": 64,
+          "end_line": 74,
+          "params": [
+            {
+              "name": "s",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "[Int32Array, Int32Array]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.ts::canMatchSubsequence",
+      "slug": "fuzzy_ts_canmatchsubsequence",
+      "lang": "typescript",
+      "file": "fuzzy.ts",
+      "symbol": "canMatchSubsequence",
+      "start_line": 55,
+      "end_line": 62,
+      "loc": 8,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 12.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "canMatchSubsequence",
+          "start_line": 55,
+          "end_line": 62,
+          "params": [
+            {
+              "name": "qFold",
+              "source_type": "Int32Array",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "tFold",
+              "source_type": "Int32Array",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "boolean",
+          "return_blood_type": "bool",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.py::compute_char_score",
+      "slug": "fuzzy_py_compute_char_score",
+      "lang": "python",
+      "file": "fuzzy.py",
+      "symbol": "compute_char_score",
+      "start_line": 35,
+      "end_line": 45,
+      "loc": 11,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "is_upper"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 7.333333333333333,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "compute_char_score",
+          "start_line": 35,
+          "end_line": 45,
+          "params": [
+            {
+              "name": "q_raw",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "has_prev",
+              "source_type": "bool",
+              "blood_type": "bool"
+            },
+            {
+              "name": "t_prev",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "t_curr",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "seq_len",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.py::can_match_subsequence",
+      "slug": "fuzzy_py_can_match_subsequence",
+      "lang": "python",
+      "file": "fuzzy.py",
+      "symbol": "can_match_subsequence",
+      "start_line": 48,
+      "end_line": 54,
+      "loc": 7,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "len"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 7.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "can_match_subsequence",
+          "start_line": 48,
+          "end_line": 54,
+          "params": [
+            {
+              "name": "q_fold",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "t_fold",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "bool",
+          "return_blood_type": "bool",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.py::score_fuzzy_with_positions",
+      "slug": "fuzzy_py_score_fuzzy_with_positions",
+      "lang": "python",
+      "file": "fuzzy.py",
+      "symbol": "score_fuzzy_with_positions",
+      "start_line": 143,
+      "end_line": 150,
+      "loc": 8,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "fold_char",
+        "ord",
+        "score_contiguous",
+        "score_non_contiguous"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 5.333333333333333,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "score_fuzzy_with_positions",
+          "start_line": 143,
+          "end_line": 150,
+          "params": [
+            {
+              "name": "query",
+              "source_type": "str",
+              "blood_type": "str"
+            },
+            {
+              "name": "item",
+              "source_type": "str",
+              "blood_type": "str"
+            },
+            {
+              "name": "contiguous",
+              "source_type": "bool",
+              "blood_type": "bool"
+            }
+          ],
+          "return_source_type": "tuple[int, list[int]]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.ts::foldChar",
+      "slug": "fuzzy_ts_foldchar",
+      "lang": "typescript",
+      "file": "fuzzy.ts",
+      "symbol": "foldChar",
+      "start_line": 25,
+      "end_line": 29,
+      "loc": 5,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 5.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "foldChar",
+          "start_line": 25,
+          "end_line": 29,
+          "params": [
+            {
+              "name": "c",
+              "source_type": "number",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "number",
+          "return_blood_type": "f64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.py::fold_char",
+      "slug": "fuzzy_py_fold_char",
+      "lang": "python",
+      "file": "fuzzy.py",
+      "symbol": "fold_char",
+      "start_line": 23,
+      "end_line": 28,
+      "loc": 6,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "fold_char",
+          "start_line": 23,
+          "end_line": 28,
+          "params": [
+            {
+              "name": "c",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.ts::isUpper",
+      "slug": "fuzzy_ts_isupper",
+      "lang": "typescript",
+      "file": "fuzzy.ts",
+      "symbol": "isUpper",
+      "start_line": 31,
+      "end_line": 33,
+      "loc": 3,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 3.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "isUpper",
+          "start_line": 31,
+          "end_line": 33,
+          "params": [
+            {
+              "name": "c",
+              "source_type": "number",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "boolean",
+          "return_blood_type": "bool",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "fuzzy.py::is_upper",
+      "slug": "fuzzy_py_is_upper",
+      "lang": "python",
+      "file": "fuzzy.py",
+      "symbol": "is_upper",
+      "start_line": 31,
+      "end_line": 32,
+      "loc": 2,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 1.3333333333333333,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "is_upper",
+          "start_line": 31,
+          "end_line": 32,
+          "params": [
+            {
+              "name": "c",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "bool",
+          "return_blood_type": "bool",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    }
+  ]
+}

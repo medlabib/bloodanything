@@ -1,0 +1,22 @@
+[package]
+name = "spotify_audio_rangeset_orig"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "spotify_audio_rangeset_orig"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "spotify_rangeset_bench"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[workspace]
+

@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "blood_version": "0.0.26",
+  "units": {
+    "fuzzy_py_rank_commands": {
+      "source_sha256": "058d96183e784c8361828656e8780eb03f9fa750cfdd84293ce0984f102767a9",
+      "cases_sha256": "3ff11278e080362a7bda1b7caaca3abad4ffe50f4ffd7e2cc63a27a6553d70b0",
+      "case_count": 20,
+      "effects_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "package_blood_sha256": "ec9bfcde47861475d2a1055d3d6862f3870af0a7c00a0962f06d8282b6a2a0e3",
+      "ffi_shim_sha256": "193e6367bf58ecd61083870a58302159808b43c7276573ef819db9a893655f78",
+      "port_tests_sha256": "d0a4bffdc9ab886218e397018c2f011931b8f2f1109a1f38618cc23ca02baf72",
+      "port_spec_tests_sha256": null,
+      "float_tolerance": null,
+      "min_test_count": 20,
+      "gate_receipt": {
+        "passed": true,
+        "blood_version": "0.0.26",
+        "port_blood_sha256": "d0a2a1f092d7258f5f1f8f45aa25a32238aca5618f93d977e2b966112319cb45",
+        "source_sha256": "058d96183e784c8361828656e8780eb03f9fa750cfdd84293ce0984f102767a9",
+        "cases_matched": 20,
+        "cases_total": 20,
+        "test_count": 20,
+        "verify_status": null,
+        "verify_statechart": null,
+        "shadow_mismatches": 0,
+        "fallback_rate": 0.0,
+        "timestamp_unix": 1798567958,
+        "say": [
+          "tested: 20/20 recorded cases matched on native (0.0.26)",
+          "comparison: exact canonical equality (-0.0 != +0.0, order preserved)",
+          "unknown: finite-state model check (verify.spec) not run"
+        ]
+      }
+    }
+  }
+}

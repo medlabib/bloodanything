@@ -1,4 +1,7 @@
-/target/
+target/
+examples/**/csharp_orig/bin/
+examples/**/csharp_orig/obj/
+examples/**/bench_blood_inproc/bench_inproc
 __pycache__/
 *.pyc
 .pytest_cache/

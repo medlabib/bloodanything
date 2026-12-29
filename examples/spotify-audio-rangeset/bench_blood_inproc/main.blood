@@ -1,0 +1,334 @@
+// Pure in-process benchmark binary for Blood RangeSet (zero FFI / zero JSON serde inside timed loop).
+namespace bench_spotify_inproc;
+
+struct Range {
+    start: u64
+    length: u64
+}
+
+struct RangeSet {
+    ranges: Vec<Range>
+}
+
+struct StreamOp {
+    kind: u8
+    a: u64
+    b: u64
+}
+
+struct StreamInput {
+    file_size: u64
+    read_ahead: u64
+    events: Vec<StreamOp>
+}
+
+struct StreamSummary {
+    dl: u64
+    req: u64
+    n: u64
+    avail: u64
+    gaps: u64
+    ready: u64
+    peak: u64
+    iv: Vec<Range>
+}
+
+fn rs_new() -> RangeSet { RangeSet { ranges: Vec.new<Range>() } }
+
+fn rs_clone(rs: RangeSet) -> RangeSet {
+    let out = Vec.with_capacity<Range>(rs.ranges.len())
+    for i: u64 in 0..rs.ranges.len() {
+        out.push(Range { start: rs.ranges[i].start, length: rs.ranges[i].length })
+    }
+    RangeSet { ranges: out }
+}
+
+fn rs_insert_at(mut rs: RangeSet, idx: u64, start: u64, length: u64) {
+    let j = rs.ranges.len()
+    rs.ranges.push(Range { start: 0u64, length: 0u64 })
+    while j > idx {
+        rs.ranges[j] = Range { start: rs.ranges[j - 1u64].start, length: rs.ranges[j - 1u64].length }
+        j -= 1u64
+    }
+    rs.ranges[idx] = Range { start, length }
+}
+
+fn rs_remove_at(mut rs: RangeSet, idx: u64) -> Range {
+    let rem = Range { start: rs.ranges[idx].start, length: rs.ranges[idx].length }
+    let n = rs.ranges.len()
+    let j = idx
+    while j + 1u64 < n {
+        rs.ranges[j] = Range { start: rs.ranges[j + 1u64].start, length: rs.ranges[j + 1u64].length }
+        j += 1u64
+    }
+    let _ = try rs.ranges.pop()
+    rem
+}
+
+fn rs_total_len(rs: RangeSet) -> u64 {
+    let total: u64 = 0u64
+    for i: u64 in 0..rs.ranges.len() { total += rs.ranges[i].length }
+    total
+}
+
+fn rs_contained_from(rs: RangeSet, value: u64) -> u64 {
+    for i: u64 in 0..rs.ranges.len() {
+        let s = rs.ranges[i].start
+        let e = s + rs.ranges[i].length
+        if value < s { return 0u64 }
+        if s <= value && value < e { return e - value }
+    }
+    0u64
+}
+
+fn rs_add_range(mut rs: RangeSet, start: u64, length: u64) {
+    if length == 0u64 { return }
+    let end = start + length
+    let count = rs.ranges.len()
+    for i: u64 in 0..count {
+        let cs = rs.ranges[i].start
+        let ce = cs + rs.ranges[i].length
+        if end < cs {
+            rs_insert_at(mut rs, i, start, length)
+            return
+        }
+        if start <= ce && cs <= end {
+            let ns = start
+            let ne = end
+            while i < rs.ranges.len() && rs.ranges[i].start <= ne {
+                let c = rs_remove_at(mut rs, i)
+                let ce2 = c.start + c.length
+                if c.start < ns { ns = c.start }
+                if ce2 > ne { ne = ce2 }
+            }
+            rs_insert_at(mut rs, i, ns, ne - ns)
+            return
+        }
+    }
+    rs.ranges.push(Range { start, length })
+}
+
+fn rs_add_set(mut rs: RangeSet, other: RangeSet) {
+    for i: u64 in 0..other.ranges.len() {
+        rs_add_range(mut rs, other.ranges[i].start, other.ranges[i].length)
+    }
+}
+
+fn rs_sub_range(mut rs: RangeSet, start: u64, length: u64) {
+    if length == 0u64 { return }
+    let end = start + length
+    let init_len = rs.ranges.len()
+    for i: u64 in 0..init_len {
+        let cs = rs.ranges[i].start
+        let ce = cs + rs.ranges[i].length
+        if end <= cs { return }
+        if start <= cs && cs < end {
+            while i < rs.ranges.len() && rs.ranges[i].start + rs.ranges[i].length <= end {
+                let _ = rs_remove_at(mut rs, i)
+            }
+            if i < rs.ranges.len() && rs.ranges[i].start < end {
+                rs.ranges[i].length -= end - rs.ranges[i].start
+                rs.ranges[i].start = end
+            }
+            return
+        }
+        if end < ce {
+            let left_len = start - cs
+            rs.ranges[i] = Range { start: end, length: ce - end }
+            rs_insert_at(mut rs, i, cs, left_len)
+            return
+        }
+        if start < ce { rs.ranges[i].length = start - cs }
+    }
+}
+
+fn rs_minus(rs: RangeSet, other: RangeSet) -> RangeSet {
+    let out = rs_clone(rs)
+    for i: u64 in 0..other.ranges.len() {
+        rs_sub_range(mut out, other.ranges[i].start, other.ranges[i].length)
+    }
+    out
+}
+
+fn simulate_parsed(input: StreamInput) -> StreamSummary {
+    let downloaded = rs_new()
+    let requested = rs_new()
+    let cursor: u64 = 0u64
+    let gaps: u64 = 0u64
+    let ready: u64 = 0u64
+    let peak: u64 = 0u64
+
+    for i: u64 in 0..input.events.len() {
+        let k = input.events[i].kind
+        let a = input.events[i].a
+        let b = input.events[i].b
+        if k == 0u8 {
+            let probe = rs_new()
+            rs_add_range(mut probe, a, b)
+            rs_add_set(mut requested, rs_minus(probe, downloaded))
+        } else if k == 1u8 {
+            rs_add_range(mut downloaded, a, b)
+            rs_sub_range(mut requested, a, b)
+        } else if k == 2u8 {
+            rs_sub_range(mut requested, a, b)
+        } else if k == 3u8 {
+            rs_sub_range(mut downloaded, a, b)
+        } else {
+            cursor = a
+            let rem = input.file_size - cursor
+            let w = if input.read_ahead < rem { input.read_ahead } else { rem }
+            let probe = rs_new()
+            rs_add_range(mut probe, cursor, w)
+            gaps += rs_total_len(rs_minus(rs_minus(probe, downloaded), requested))
+            if rs_contained_from(downloaded, cursor) >= w { ready += 1u64 }
+        }
+        let cnt = downloaded.ranges.len()
+        if cnt > peak { peak = cnt }
+    }
+
+    let iv_n = if downloaded.ranges.len() < 8u64 { downloaded.ranges.len() } else { 8u64 }
+    let iv = Vec.with_capacity<Range>(iv_n)
+    for i: u64 in 0..iv_n {
+        iv.push(Range { start: downloaded.ranges[i].start, length: downloaded.ranges[i].length })
+    }
+    StreamSummary {
+        dl: rs_total_len(downloaded),
+        req: rs_total_len(requested),
+        n: downloaded.ranges.len(),
+        avail: rs_contained_from(downloaded, cursor),
+        gaps,
+        ready,
+        peak,
+        iv,
+    }
+}
+
+@overflow(wrap)
+fn rotl64(x: u64, shift: u64) -> u64 { (x << shift) | (x >> (64u64 - shift)) }
+
+@overflow(wrap)
+fn summary_checksum(s: StreamSummary) -> u64 {
+    let h = s.dl * 0x9e3779b97f4a7c15u64
+    h = rotl64(h, 7u64) ^ (s.req * 0xbf58476d1ce4e5b9u64)
+    h = rotl64(h, 11u64) ^ (s.n * 0x94d049bb133111ebu64)
+    h = rotl64(h, 13u64) ^ s.avail
+    h = rotl64(h, 17u64) ^ (s.gaps * 0x2545f4914f6cdd1du64)
+    h = rotl64(h, 19u64) ^ s.ready
+    h = rotl64(h, 23u64) ^ s.peak
+    for i: u64 in 0..s.iv.len() {
+        h = (h * 31u64 + s.iv[i].start) * 31u64 + s.iv[i].length
+    }
+    h
+}
+
+@overflow(wrap)
+fn add_wrap(a: u64, b: u64) -> u64 { a + b }
+
+fn parse_line(line: str) -> StreamInput fails { std.json.Bad } {
+    let v = std.json.Value.parse(line)?
+    let fs: u64 = if v.get_view("file_size") is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 }
+    let ra: u64 = if v.get_view("read_ahead") is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 }
+    let events = Vec.new<StreamOp>()
+    if v.get_view("events") is .Some(arr) {
+        for i: u64 in 0..arr.len() {
+            if arr.at_view(i) is .Some(ev) {
+                let op = if ev.get_view("op") is .Some(ox) { ox.as_str() ?? "" } else { "" }
+                if op == "seek" {
+                    let pos = if ev.get_view("pos") is .Some(px) { px.as_u64() ?? 0u64 } else { 0u64 }
+                    events.push(StreamOp { kind: 4u8, a: pos, b: 0u64 })
+                } else {
+                    let k: u8 = if op == "req" { 0u8 } else if op == "recv" { 1u8 } else if op == "drop" { 2u8 } else { 3u8 }
+                    let s = if ev.get_view("start") is .Some(sx) { sx.as_u64() ?? 0u64 } else { 0u64 }
+                    let l = if ev.get_view("len") is .Some(lx) { lx.as_u64() ?? 0u64 } else { 0u64 }
+                    events.push(StreamOp { kind: k, a: s, b: l })
+                }
+            }
+        }
+    }
+    StreamInput { file_size: fs, read_ahead: ra, events }
+}
+
+fn read_line(mut pending: std.bytes.Bytes) -> Option<str> needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    while true {
+        let bv = pending.view_of()
+        for i: u64 in 0..bv.len() {
+            if bv[i] == 10u8 {
+                let line_b = std.bytes.Bytes.with_capacity(i)
+                line_b.push_bytes(bv[0..i])
+                let rest_b = std.bytes.Bytes.with_capacity(bv.len() - i - 1u64)
+                if i + 1u64 < bv.len() {
+                    rest_b.push_bytes(bv[(i + 1u64)..bv.len()])
+                }
+                pending = rest_b
+                return .Some(line_b.to_str()?)
+            }
+        }
+        let chunk = std.bytes.Bytes.with_capacity(4096u64)
+        let nread = std.sys.Stdio.read_in(mut chunk)?
+        if nread == 0u64 {
+            if pending.is_empty() { return .None }
+            let s = pending.to_str()?
+            pending = std.bytes.Bytes.new()
+            return .Some(s)
+        }
+        pending.push_bytes(chunk.view_of())
+    }
+    .None
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad, std.Overflow } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let warmup: u64 = if args.len() > 0u64 { std.num.parse_u64(args[0])? } else { 50u64 }
+        let pending = std.bytes.Bytes.new()
+        let inputs = Vec.new<StreamInput>()
+        while true {
+            if read_line(mut pending)? is .Some(line) {
+                let t = line.trim()
+                if t == "---" { break }
+                if !t.is_empty() { inputs.push(parse_line(t)?) }
+            } else {
+                break
+            }
+        }
+        let n = inputs.len()
+        let warm_chk: u64 = 0u64
+        for _: u64 in 0..warmup {
+            for i: u64 in 0..n {
+                let s = simulate_parsed(inputs[i])
+                warm_chk = warm_chk ^ summary_checksum(s)
+            }
+        }
+        let _ = warm_chk.black_box()
+        let ready_msg = "READY\n"
+        let ready_b = std.bytes.Bytes.new()
+        ready_b.push_str(ready_msg)
+        std.sys.Stdio.write_out(ready_b.view_of())?
+
+        while true {
+            if read_line(mut pending)? is .Some(line) {
+                let t = line.trim()
+                if t == "QUIT" || t.is_empty() { break }
+                let iters = std.num.parse_u64(t)?
+                let batch_chk: u64 = 0u64
+                let t0 = std.perf.now_ns()
+                for i: u64 in 0..iters {
+                    let idx = i % n
+                    let _ = idx.black_box()
+                    let s = simulate_parsed(inputs[idx])
+                    batch_chk = add_wrap(batch_chk, summary_checksum(s))
+                }
+                let t1 = std.perf.now_ns()
+                let kept_chk = batch_chk.black_box()
+                let out = std.bytes.Bytes.new()
+                out.push_u64(t1 - t0)
+                out.push_str(" ")
+                out.push_u64(kept_chk)
+                out.push_str("\n")
+                std.sys.Stdio.write_out(out.view_of())?
+            } else {
+                break
+            }
+        }
+    }
+}

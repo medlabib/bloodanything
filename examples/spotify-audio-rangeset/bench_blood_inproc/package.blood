@@ -1,0 +1,7 @@
+Package {
+    name: "bench_spotify_inproc"
+    src: "."
+    entry: "bench_spotify_inproc.main"
+    caps: [.Env, .Stdio]
+    test_caps: []
+}

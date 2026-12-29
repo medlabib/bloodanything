@@ -1,0 +1,21 @@
+[package]
+name = "powertoys_cmdpal_fuzzy_rs"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "powertoys_cmdpal_fuzzy_rs"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "powertoys_fuzzy_bench"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[workspace]

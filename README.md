@@ -131,6 +131,8 @@ Measured on the release binary against the included examples:
 | `bench` 100×10 (TS Wasm) | `435.4 ms` (**5.86×** faster than `2550.6 ms`) |
 | `py-json-normalizer` microbench (native) | legacy p50 `11.0µs` vs Blood p50 `2.0µs` — **5.50× faster** (`linearity_ok=true`) |
 | `ts-markdown-parser` microbench (Wasm, effect-seeded) | legacy p50 `20.0µs` vs Blood p50 `21.0µs` — **0.95× parity** (`linearity_ok=true`) |
+| `spotify-audio-rangeset` (96-event session, native) | FFI: Python `878.0µs` vs Blood `90.0µs` (**9.76× faster**, `linearity_ok=true`); in-proc: Rust `12.43µs` vs Blood `12.85µs` vs TS `63.21µs` vs Python `641.40µs` |
+| `powertoys-cmdpal-fuzzy` (64-item palette, native) | FFI: Python `968.0µs` vs Blood `81.0µs` (**11.95× faster**, `linearity_ok=true`); in-proc: Blood `36.14µs` vs C# `.NET 10` `40.11µs` vs Rust `41.22µs` vs TS `315.29µs` vs Python `1134.34µs` |
 
 ## Examples
 
@@ -139,6 +141,8 @@ Measured on the release binary against the included examples:
 | [`examples/py-json-normalizer/`](examples/py-json-normalizer/) | Python | Native C ABI (`cdylib` + `ctypes`) | `6/6` PASS | `pytest -q` |
 | [`examples/ts-markdown-parser/`](examples/ts-markdown-parser/) | TypeScript | Micro-Wasm (`wasm32`, `277 KB` raw / `100 KB` gzip) | `4/4` PASS (`MemFs` + `Clock.Fixed`) | `node --experimental-strip-types --test parser.test.mjs` |
 | [`examples/go-rate-limiter/`](examples/go-rate-limiter/) | Go | Native C ABI (`cgo` + `verify.spec`) | `3/3` PASS (`verify.spec: proved`) | `go test ./...` |
+| [`examples/spotify-audio-rangeset/`](examples/spotify-audio-rangeset/) | Python (+ Rust `librespot` orig & TS) | Native C ABI (`cdylib` + `ctypes`) | `20/20` PASS (`0` fuzz divergences) | `pytest -q` & `node --experimental-strip-types --test rangeset.test.mjs` |
+| [`examples/powertoys-cmdpal-fuzzy/`](examples/powertoys-cmdpal-fuzzy/) | Python (+ C# PowerToys orig, Rust & TS) | Native C ABI (`cdylib` + `ctypes`) | `20/20` PASS (`0` fuzz divergences) | `pytest -q`, `dotnet run --project csharp_orig -c Release -- --verify` & `node --experimental-strip-types --test fuzzy.test.mjs` |
 
 ## MCP 2.0 Server
 
