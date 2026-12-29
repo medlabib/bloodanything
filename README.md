@@ -1,32 +1,166 @@
-# `blood-anything`
+<p align="center">
+  <img src="assets/logo.png" alt="blood-anything logo" width="160" />
+</p>
 
-An incremental codebase migration harness (inspired by `erkamyaman/rust-anything`) for safely porting Python, TypeScript/JavaScript, and Go codebases into the **Blood** programming language (`anomalyco/blood`).
+<h1 align="center">blood-anything</h1>
+
+<p align="center">
+  <strong>Deterministic incremental codebase migration harness for porting Python, TypeScript/JavaScript, and Go to the <a href="https://github.com/anomalyco/blood">Blood</a> programming language.</strong>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-dc2626.svg" alt="License: MIT" /></a>
+  <img src="https://img.shields.io/badge/rust-edition%202024-b7410e.svg" alt="Rust Edition 2024" />
+  <img src="https://img.shields.io/badge/blood-v0.0.26-991b1b.svg" alt="Blood v0.0.26" />
+  <img src="https://img.shields.io/badge/targets-native%20cdylib%20%7C%20wasm32-1f6feb.svg" alt="Targets: native cdylib | wasm32" />
+  <img src="https://img.shields.io/badge/MCP-2026--07--28-238636.svg" alt="MCP 2026-07-28" />
+</p>
+
+<p align="center">
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#verified-benchmarks">Benchmarks</a> ·
+  <a href="#examples">Examples</a> ·
+  <a href="docs/cli-reference.md">CLI Reference</a> ·
+  <a href="docs/mcp-and-skills.md">MCP 2.0 &amp; Skills</a> ·
+  <a href="docs/architecture.md">Deep Dive</a>
+</p>
+
+---
+
+**`blood-anything`** (inspired by `erkamyaman/rust-anything`) lets you port real-world repositories one function or module at a time without breaking legacy callers. It records exact inputs, outputs, errors, and effect traces, synthesizes Blood packages with hash-locked FFI shims and `provide {}` effect harnesses, gates every port through a 5-stage deterministic verifier, fuzzes with shrunk counterexamples, benchmarks apples-to-apples, and atomically lifts the legacy path once proven equivalent.
+
+## Highlights
+
+- **Version-isolated Blood harness in Rust (`11` workspace crates)** — host tooling stays stable across pre-alpha Blood compiler updates (`crates/blood-syntax`, `crates/blood-codegen`).
+- **Dual-target bridges**:
+  - **Native C ABI (`cdylib`)** for Python (`ctypes` with thread-local buffer reuse & `_FN_CACHE`) and Go (`cgo`), complete with `blood_thread_enter()` and `blood_last_trap_code()` checks.
+  - **Freestanding Micro-Wasm (`wasm32-unknown-unknown --emit cdylib`)** for TypeScript/JavaScript with zero imports, a pre-allocated reusable scratch arena, and both synchronous (`callBloodSync`) and async (`callBlood`) exports.
+- **Auto-synthesized `provide {}` effect harnesses** — recorded Fs, Clock, Random, and Env traces replay deterministically via `MemFs` / `Clock.Fixed` while native production calls bind live `std.sys.SystemFs`, `Clock.Live`, `Random.Live`, and `SystemEnv`.
+- **5-stage tamper-evident `gate`**: lockfile SHA-256 verification (including `port_spec_tests.blood`), `blood --json check` + `blood test`, token-based AST anti-cheat scanning, 100% behavioral/trap replay, and optional `verify.spec` finite-state model checking.
+- **Stateless MCP 2.0 (`2026-07-28`) server** — `server/discover`, durable `io.modelcontextprotocol/tasks`, interactive `ui://blood-anything/cockpit` app UI, and dynamic `io.modelcontextprotocol/skills` with live `blood guide` injection and SHA-256 manifests.
+- **Lossless canonical serialization** — preserves exact IEEE-754 float bits (`-0.0 != +0.0`), `$bigint`, `$bytes`, `$float`, and `$undefined` round-trips across Python, Node, Rust, and Blood.
 
 ## Architecture
 
-- **Host harness in Rust** (`11` workspace crates) — immune to Blood pre-alpha compiler churn.
-- **Version-isolated Blood syntax & codegen** (`crates/blood-syntax`, `crates/blood-codegen`).
-- **Dual-target bridges**: Native C ABI (`cdylib` + `ctypes` / `cgo` with `blood_thread_enter()` and `blood_last_trap_code()`) and freestanding Micro-Wasm (`wasm32-unknown-unknown --emit cdylib`).
-- **Auto-synthesized `provide {}` effect harnesses** from recorded Fs/Clock/Random/Env traces.
-- **5-stage `gate`**: lockfile SHA-256 verification, `blood --json check` + `blood test`, AST anti-cheat scan, 100% replay equivalence, and optional `verify.spec` finite-state model checking.
-- **Stateless MCP 2.0 (`2026-07-28`) server**: `server/discover`, `io.modelcontextprotocol/tasks`, `io.modelcontextprotocol/ui` (`ui://blood-anything/cockpit`), and dynamic `io.modelcontextprotocol/skills` with live `blood guide` injection and SHA-256 manifests.
+```mermaid
+flowchart LR
+    A["doctor<br/>(cached probes)"] --> B["analyze<br/>(tree-sitter + PEP 669)"]
+    B --> C["record<br/>(cases + effects + lock)"]
+    C --> D["bridge<br/>(Blood pkg + ABI + provide {})"]
+    D --> E["gate<br/>(5-stage verifier + cache)"]
+    E --> F["fuzz / bench<br/>(persistent daemons + ABBA)"]
+    F --> G["lift<br/>(atomic swap + rollback)"]
+```
 
-## CLI
+| Crate | Path | Responsibility |
+| --- | --- | --- |
+| `blood-anything-core` | `crates/core-types` | Canonical values, lossless JSON/float-bits serde, lockfiles, state paths |
+| `blood-anything-toolchain` | `crates/blood-toolchain` | Blood discovery, cached `doctor` compile probes, `check`/`test`/`build` runners |
+| `blood-anything-syntax` | `crates/blood-syntax` | Token-based Blood surface parser, capability & stub anti-cheat analysis |
+| `blood-anything-codegen` | `crates/blood-codegen` | Version-isolated Blood package, `ffi_shim.blood`, `port_tests.blood`, & `verify.spec` codegen |
+| `blood-anything-analyzer` | `crates/analyzer` | Tree-sitter static ranker (Python/TS/Go) + thread-local PEP 669 exclusive-time profiler |
+| `blood-anything-recorder` | `crates/recorder` | Captures inputs, return/throw outcomes, and Fs/Clock/Random/Env effect traces |
+| `blood-anything-bridge` | `crates/bridge` | Scaffolds Blood workspace, compiles `cdylib`/Wasm, emits Python/TS/Go wrappers |
+| `blood-anything-gate` | `crates/gate` | 5-stage deterministic verifier with content-addressed `.ba_build_cache.sha256` |
+| `blood-anything-fuzzer` | `crates/fuzzer` | Persistent-daemon differential fuzzing, shrinking (`bt1_`), ABBA bench, & guarded `lift` |
+| `blood-anything-mcp` | `crates/mcp-server` | Stateless MCP 2.0 (`2026-07-28`) server over stdio and HTTP with task index & Cockpit UI |
+| `blood-anything-cli` | `crates/cli` | `blood-anything` CLI entrypoint (`doctor` → `lift`, `mcp`) |
+
+See [`docs/architecture.md`](docs/architecture.md) for full details.
+
+## Prerequisites
+
+- **Rust** (Edition 2024)
+- **Blood** compiler (`v0.0.26` tested; on `PATH`, `~/.blood/bin/blood`, or via `BLOOD_BIN`)
+- **Clang** 16+ (native `cdylib` builds)
+- **LLD / `wasm-ld`** (`sudo apt-get install -y lld` for `--target wasm`)
+- **Python 3.12+**, **Node.js 22+**, and/or **Go 1.22+** depending on the target repository
+
+## Build
 
 ```sh
-blood-anything doctor [--json]
-blood-anything analyze <repo> [--profile -- <cmd>]
-blood-anything record <repo> <unit> [--from-tests -- <cmd>] [--inputs file.jsonl]
-blood-anything bridge <repo> <unit> [--target native|wasm] [--verify]
-blood-anything gate <repo> <unit> [--verify] [--release]
-blood-anything fuzz <repo> <unit> [--shrink] [--keep]
-blood-anything bench <repo> <unit>
-blood-anything lift <repo> <unit> [--dry-run] [-- <test-cmd>]
-blood-anything mcp [--stdio | --http 127.0.0.1:8787]
+git clone https://github.com/medlabib/bloodanything.git
+cd bloodanything
+cargo build --release --bin blood-anything
 ```
+
+Binary output: `./target/release/blood-anything`.
+
+## Quickstart
+
+```sh
+BIN=./target/release/blood-anything
+
+# 1. Verify toolchain capabilities (cached after first probe)
+$BIN doctor
+
+# 2. Rank candidate functions (optionally profile a real command)
+$BIN analyze examples/py-json-normalizer
+
+# 3. Record deterministic cases + effect traces and pin manifest.lock
+$BIN record examples/py-json-normalizer normalizer_py_normalize_record --from-tests -- pytest -q
+
+# 4. Scaffold Blood package, hash-locked ABI shim, and host wrapper
+$BIN bridge examples/py-json-normalizer normalizer_py_normalize_record
+
+# 5. Implement port.blood, then run the 5-stage verification gate
+$BIN gate examples/py-json-normalizer normalizer_py_normalize_record --release
+
+# 6. Differentially fuzz (with ShortLex shrinking & std.Tape bt1_ tokens)
+$BIN fuzz examples/py-json-normalizer normalizer_py_normalize_record --iterations 100 --shrink
+
+# 7. Run ABBA interleaved benchmark with 10x linearity verification
+$BIN bench examples/py-json-normalizer normalizer_py_normalize_record --iters 100 --samples 10
+
+# 8. Dry-run or atomically lift legacy callers (auto-rolls back on test failure)
+$BIN lift examples/py-json-normalizer normalizer_py_normalize_record --dry-run
+```
+
+Full flag documentation is in [`docs/cli-reference.md`](docs/cli-reference.md).
+
+## Verified Benchmarks
+
+Measured on the release binary against the included examples:
+
+| Stage / Benchmark | Result |
+| --- | --- |
+| `doctor` (full probes, cached) | `125.3 ms` (**6.82×** faster than uncached `854.3 ms`) |
+| `gate` (TS Wasm, release cached) | `1618.4 ms` (**2.91×** faster than `4703.6 ms`) |
+| `fuzz` 20 iters (Python native) | `74.7 ms` (**15.5×** faster than `1160.1 ms`) |
+| `bench` 100×10 (TS Wasm) | `435.4 ms` (**5.86×** faster than `2550.6 ms`) |
+| `py-json-normalizer` microbench (native) | legacy p50 `11.0µs` vs Blood p50 `2.0µs` — **5.50× faster** (`linearity_ok=true`) |
+| `ts-markdown-parser` microbench (Wasm, effect-seeded) | legacy p50 `20.0µs` vs Blood p50 `21.0µs` — **0.95× parity** (`linearity_ok=true`) |
 
 ## Examples
 
-- `examples/py-json-normalizer/` — Python → Blood Native C ABI (`cdylib` + `ctypes`)
-- `examples/ts-markdown-parser/` — TypeScript → Blood Micro-Wasm (`wasm32-unknown-unknown` + `provide { std.sys.MemFs, std.sys.Clock.Fixed }`)
-- `examples/go-rate-limiter/` — Go → Blood (`cgo` + `verify.spec` model check)
+| Example | Language | Target | Gate Verification | Legacy Test Suite |
+| --- | --- | --- | --- | --- |
+| [`examples/py-json-normalizer/`](examples/py-json-normalizer/) | Python | Native C ABI (`cdylib` + `ctypes`) | `6/6` PASS | `pytest -q` |
+| [`examples/ts-markdown-parser/`](examples/ts-markdown-parser/) | TypeScript | Micro-Wasm (`wasm32`, `277 KB` raw / `100 KB` gzip) | `4/4` PASS (`MemFs` + `Clock.Fixed`) | `node --experimental-strip-types --test parser.test.mjs` |
+| [`examples/go-rate-limiter/`](examples/go-rate-limiter/) | Go | Native C ABI (`cgo` + `verify.spec`) | `3/3` PASS (`verify.spec: proved`) | `go test ./...` |
+
+## MCP 2.0 Server
+
+Run the stateless MCP `2026-07-28` server over stdio or HTTP:
+
+```sh
+# stdio transport
+./target/release/blood-anything mcp --stdio
+
+# HTTP transport (POST http://127.0.0.1:8787/mcp)
+./target/release/blood-anything mcp --http 127.0.0.1:8787
+```
+
+Exposes `doctor`, `analyze`, `record`, `bridge`, `gate`, `fuzz`, `bench`, `lift`, and `cockpit`, plus `io.modelcontextprotocol/tasks`, `ui://blood-anything/cockpit`, and `io.modelcontextprotocol/skills` with live `blood guide` cards and SHA-256 manifests. See [`docs/mcp-and-skills.md`](docs/mcp-and-skills.md).
+
+## Documentation
+
+- [`docs/architecture.md`](docs/architecture.md) — Crate layout, 5-stage gate, anti-cheat rules, ABI & effect replay design
+- [`docs/cli-reference.md`](docs/cli-reference.md) — Complete CLI subcommands and flags
+- [`docs/mcp-and-skills.md`](docs/mcp-and-skills.md) — MCP `2026-07-28` tools, tasks, Cockpit UI, and dynamic skills
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — Development setup and verification checklist
+
+## License
+
+Licensed under the [MIT License](LICENSE).
