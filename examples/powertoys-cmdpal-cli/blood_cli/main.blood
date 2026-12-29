@@ -1,0 +1,624 @@
+// Full Windows Command Palette CLI (`cmdpal-blood`) in Blood v0.0.26.
+// Mirrors PowerToys `Microsoft.CmdPal.Common.Text` @ 2497df127931d6b9a668f0107304669b0e257580.
+namespace cmdpal_blood;
+
+struct CliErr { msg: str }
+fn err(s: str) -> CliErr { CliErr { msg: s.clone() } }
+
+struct Config { top_k: u64, mru_weight: i64, category: str }
+struct Entry {
+    id: str, cat: str, title: str, t_fold_s: str, t_raw: Vec<u32>, t_fold: Vec<u32>, t_bloom: u64,
+    sub: str, s_fold_s: str, s_raw: Vec<u32>, s_fold: Vec<u32>, s_bloom: u64,
+}
+struct HistRec { count: u64, last_seq: u64 }
+struct History { seq: u64, counts: Map<str, HistRec> }
+struct Hit { id: str, base: i64, total: i64 }
+
+@overflow(wrap)
+fn schema_id() -> u32 {
+    let h: u32 = 2166136261u32
+    h = (h ^ 1u32) * 16777619u32
+    h = (h ^ 1u32) * 16777619u32
+    (h ^ 0u32) * 16777619u32
+}
+
+fn classify(c: u32) -> u8 {
+    if c == 47u32 || c == 92u32 { return 1u8 }
+    if c == 32u32 || c == 34u32 || c == 39u32 || c == 45u32 || c == 46u32 || c == 58u32 || c == 95u32 { return 2u8 }
+    0u8
+}
+
+fn fold_char(c: u32) -> u32 {
+    if c == 92u32 { return 47u32 }
+    if (c >= 97u32 && c <= 122u32) || (c >= 224u32 && c <= 254u32 && c != 247u32) { return c - 32u32 }
+    c
+}
+
+fn is_upper(c: u32) -> bool {
+    (c >= 65u32 && c <= 90u32) || (c >= 192u32 && c <= 222u32 && c != 215u32) || c == 304u32
+}
+
+fn is_all_lower_ascii(s: str) -> bool {
+    let b: [u8] = s
+    for i: u64 in 0..b.len() { if b[i] >= 65u8 && b[i] <= 90u8 { return false } }
+    true
+}
+
+@overflow(wrap)
+fn bloom_hash(c: u32) -> u32 { c * 0x045d9f3bu32 }
+
+fn compute_bloom(folded: Vec<u32>) -> u64 {
+    let b: u64 = 0u64
+    for i: u64 in 0..folded.len() {
+        let c = folded[i]
+        if classify(c) == 2u8 { continue }
+        let h = bloom_hash(c)
+        b = b | (1u64 << (h & 31u32).to_u64())
+        b = b | (1u64 << (((h >> 16u32) & 31u32) + 32u32).to_u64())
+        if b == 0xffffffffffffffffu64 { break }
+    }
+    b
+}
+
+fn push_utf8_cp(mut out: std.bytes.Bytes, cp: u32) {
+    if cp < 0x80u32 { out.push_byte(cp.to_u8()) }
+    else if cp < 0x800u32 {
+        out.push_byte((0xc0u32 | (cp >> 6u32)).to_u8())
+        out.push_byte((0x80u32 | (cp & 0x3fu32)).to_u8())
+    } else if cp < 0x10000u32 {
+        out.push_byte((0xe0u32 | (cp >> 12u32)).to_u8())
+        out.push_byte((0x80u32 | ((cp >> 6u32) & 0x3fu32)).to_u8())
+        out.push_byte((0x80u32 | (cp & 0x3fu32)).to_u8())
+    } else {
+        out.push_byte((0xf0u32 | (cp >> 18u32)).to_u8())
+        out.push_byte((0x80u32 | ((cp >> 12u32) & 0x3fu32)).to_u8())
+        out.push_byte((0x80u32 | ((cp >> 6u32) & 0x3fu32)).to_u8())
+        out.push_byte((0x80u32 | (cp & 0x3fu32)).to_u8())
+    }
+}
+
+fn encode_fold(s: str) -> (Vec<u32>, Vec<u32>, str) {
+    let raw = Vec.with_capacity<u32>(s.len())
+    let fold = Vec.with_capacity<u32>(s.len())
+    let fb = std.bytes.Bytes.with_capacity(s.len())
+    for c: u32 in s.chars() {
+        let fc = fold_char(c)
+        raw.push(c); fold.push(fc); push_utf8_cp(mut fb, fc)
+    }
+    (raw, fold, fb.to_str() ?? "")
+}
+
+fn can_subseq(qf: Vec<u32>, tf: Vec<u32>) -> bool {
+    let qi: u64 = 0u64; let ti: u64 = 0u64
+    let ql = qf.len(); let tl = tf.len()
+    while qi < ql && ti < tl {
+        let qc = qf[qi]
+        if classify(qc) == 2u8 { qi += 1u64; continue }
+        if qc == tf[ti] { qi += 1u64 }
+        ti += 1u64
+    }
+    while qi < ql && classify(qf[qi]) == 2u8 { qi += 1u64 }
+    qi == ql
+}
+
+fn score_non_contig(qr: Vec<u32>, qf: Vec<u32>, q_eff: u64, tr: Vec<u32>, tf: Vec<u32>, ignore_case: bool, mut scores: Vec<i64>, mut lens: Vec<i64>) -> i64 {
+    let ql = qf.len(); let tl = tf.len()
+    while scores.len() < tl { scores.push(0i64); lens.push(0i64) }
+    for i: u64 in 0..tl { scores[i] = 0i64; lens[i] = 0i64 }
+    let scb: i64 = if ignore_case { 0i64 } else { 1i64 }
+    let qi_eff: u64 = 0u64
+    for qi: u64 in 0..ql {
+        let qcf = qf[qi]; let qck = classify(qcf)
+        if qck == 2u8 { continue }
+        let q_up = is_upper(qr[qi])
+        let left: i64 = 0i64; let diag: i64 = 0i64; let dseq: i64 = 0i64
+        let ti_max = tl - q_eff + qi_eff
+        for ti: u64 in 0..(ti_max + 1u64) {
+            let up = scores[ti]; let useq = lens[ti]; let cs: i64 = 0i64
+            if diag != 0i64 || qi_eff == 0u64 {
+                let tcf = tf[ti]
+                if qcf == tcf || (qck == 2u8 && classify(tcf) == 2u8) {
+                    let sc: i64 = 1i64 + (if dseq > 0i64 { dseq * 5i64 } else { 0i64 })
+                    if scb != 0i64 && q_up == is_upper(tr[ti]) { sc += 1i64 }
+                    if ti == 0u64 { cs = sc + 8i64 }
+                    else {
+                        let tpf = tf[ti - 1u64]; let tpk = classify(tpf)
+                        if tpk != 0u8 {
+                            sc += if tpk == 1u8 { 5i64 } else { 4i64 }
+                            if dseq == 0i64 && qi > 0u64 {
+                                let qpf = qf[qi - 1u64]
+                                if classify(qpf) == 2u8 {
+                                    sc += 2i64
+                                    if tpk == 2u8 && qpf == tpf { sc += 1i64 }
+                                }
+                            }
+                            cs = sc
+                        } else if dseq == 0i64 && is_upper(tr[ti]) { cs = sc + 2i64 }
+                        else { cs = sc }
+                    }
+                }
+            }
+            let cand = diag + cs
+            if cs != 0i64 && cand >= left { scores[ti] = cand; lens[ti] = dseq + 1i64; left = cand }
+            else { scores[ti] = left; lens[ti] = 0i64 }
+            diag = up; dseq = useq
+        }
+        if left == 0i64 { return 0i64 }
+        qi_eff += 1u64
+        if qi_eff == q_eff { return left }
+    }
+    scores[tl - 1u64]
+}
+
+@overflow(wrap)
+fn fnv_u64(h: u64, x: u64) -> u64 {
+    let a = h; let sh: u64 = 0u64
+    while sh < 64u64 { a = (a ^ ((x >> sh) & 0xffu64)) * 0x100000001b3u64; sh += 8u64 }
+    a
+}
+
+@overflow(wrap)
+fn fnv_str(h: u64, s: str) -> u64 {
+    let a = h; let b: [u8] = s
+    for i: u64 in 0..b.len() { a = (a ^ b[i].to_u64()) * 0x100000001b3u64 }
+    (a ^ 0xffu64) * 0x100000001b3u64
+}
+
+fn push_hex16(mut out: std.bytes.Bytes, x: u64) {
+    let sh: u64 = 64u64
+    while sh > 0u64 {
+        sh -= 4u64
+        let nib = ((x >> sh) & 0xfu64).to_u8()
+        out.push_byte(if nib < 10u8 { 48u8 + nib } else { 87u8 + nib })
+    }
+}
+
+fn hex16_str(x: u64) -> str {
+    let b = std.bytes.Bytes.with_capacity(16u64)
+    push_hex16(mut b, x)
+    b.to_str() ?? "0000000000000000"
+}
+
+fn parse_hex16(s: str) -> u64 fails { CliErr } {
+    let b: [u8] = s
+    let v: u64 = 0u64
+    for i: u64 in 0..b.len() {
+        let c = b[i]
+        let d: u64 = if c >= 48u8 && c <= 57u8 { (c - 48u8).to_u64() }
+            else if c >= 97u8 && c <= 102u8 { (c - 87u8).to_u64() }
+            else if c >= 65u8 && c <= 70u8 { (c - 55u8).to_u64() }
+            else { fail err("bad bloom hex") }
+        v = (v << 4u64) | d
+    }
+    v
+}
+
+fn index_hash(entries: Vec<Entry>) -> str {
+    let h = fnv_u64(0xcbf29ce484222325u64, schema_id().to_u64())
+    h = fnv_u64(h, entries.len())
+    for i: u64 in 0..entries.len() {
+        h = fnv_str(h, entries[i].id); h = fnv_str(h, entries[i].title)
+        h = fnv_str(h, entries[i].sub); h = fnv_str(h, entries[i].cat)
+        h = fnv_u64(fnv_u64(h, entries[i].t_bloom), entries[i].s_bloom)
+    }
+    hex16_str(h)
+}
+
+fn sorted_hist_keys(hist: History) -> Vec<str> {
+    let kv = hist.counts.keys_view()
+    let keys = Vec.with_capacity<str>(kv.len())
+    for i: u64 in 0..kv.len() { keys.push(kv[i].clone()) }
+    keys.sort()
+    keys
+}
+
+fn state_hash(hist: History) -> str {
+    let h = fnv_u64(0xcbf29ce484222325u64, hist.seq)
+    let keys = sorted_hist_keys(hist)
+    h = fnv_u64(h, keys.len())
+    for i: u64 in 0..keys.len() {
+        let k = keys[i]
+        if hist.counts.get_view(k) is .Some(rec) {
+            h = fnv_u64(fnv_u64(fnv_str(h, k), rec.count), rec.last_seq)
+        }
+    }
+    hex16_str(h)
+}
+
+fn push_quoted(mut b: std.bytes.Bytes, s: str) {
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+}
+
+fn load_config(p_opt: Option<str>) -> Config needs { std.sys.Fs } fails { CliErr } {
+    let cfg = Config { top_k: 10u64, mru_weight: 15i64, category: "" }
+    let p = if p_opt is .Some(s) { s } else { return cfg }
+    let text = try { std.sys.Fs.read_text(p)? } catch { _ => fail err("failed to read config $p") }
+    let v = try { std.json.Value.parse(text)? } catch { _ => fail err("invalid config JSON") }
+    if !v.is_object() { fail err("config must be a JSON object") }
+    if v.get_view("top_k") is .Some(x) {
+        if x.as_u64() is .Some(n) { if n < 1u64 || n > 1000u64 { fail err("invalid top_k") }; cfg.top_k = n } else { fail err("invalid top_k") }
+    }
+    if v.get_view("mru_weight") is .Some(x) {
+        if x.as_u64() is .Some(n) { if n > 1000u64 { fail err("invalid mru_weight") }; cfg.mru_weight = n.to_i64() } else { fail err("invalid mru_weight") }
+    }
+    if v.get_view("category") is .Some(x) {
+        if x.as_str() is .Some(s) { cfg.category = s } else { fail err("invalid category") }
+    }
+    cfg
+}
+
+fn read_src(p: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { CliErr } {
+    if p == "-" {
+        let bytes = try { std.sys.Stdio.read_all_bytes(std.u64.MAX)? } catch { _ => fail err("stdin read failed") }
+        return try { bytes.to_str()? } catch { _ => fail err("invalid utf8") }
+    }
+    try { std.sys.Fs.read_text(p)? } catch { _ => fail err("failed to read $p") }
+}
+
+fn parse_cat_line(line: str) -> (str, str, str, str) fails { CliErr } {
+    let v = try { std.json.Value.parse(line)? } catch { _ => fail err("invalid catalog JSON") }
+    if !v.is_object() { fail err("catalog line must be object") }
+    let id = if v.get_view("id") is .Some(x) { if x.as_str() is .Some(s) { s.trim().clone() } else { fail err("invalid id") } } else { fail err("invalid id") }
+    if id.is_empty() { fail err("empty id") }
+    let title = if v.get_view("title") is .Some(x) { if x.as_str() is .Some(s) { s } else { fail err("invalid title") } } else { fail err("invalid title") }
+    let sub = if v.get_view("subtitle") is .Some(x) { x.as_str() ?? "" } else { "" }
+    let cat = if v.get_view("category") is .Some(x) { x.as_str() ?? "app" } else { "app" }
+    (id, title, sub, cat)
+}
+
+fn build_index(text: str, strict: bool) -> (Vec<Entry>, Set<str>, u64, u64) fails { CliErr } {
+    let entries = Vec.new<Entry>()
+    let id_set = Set.new<str>()
+    let indexed: u64 = 0u64; let rejected: u64 = 0u64
+    let lines = text.lines()
+    for li: u64 in 0..lines.len() {
+        let line = lines[li].trim()
+        if line.is_empty() { continue }
+        let r = try parse_cat_line(line)
+        match r {
+            .Ok((id, title, sub, cat)) => {
+                if id_set.contains(id) {
+                    if strict { fail err("line ${li + 1u64}: duplicate id: $id") }
+                    rejected += 1u64; continue
+                }
+                let _ = id_set.insert(id.clone())
+                let (t_raw, t_fold, t_fold_s) = encode_fold(title)
+                let t_bloom = compute_bloom(t_fold)
+                let (s_raw, s_fold, s_fold_s, s_bloom) = if sub.is_empty() {
+                    (Vec.new<u32>(), Vec.new<u32>(), "", 0u64)
+                } else {
+                    let (sr, sf, sfs) = encode_fold(sub)
+                    (sr, sf, sfs, compute_bloom(sf))
+                }
+                entries.push(Entry { id, cat, title, t_fold_s, t_raw, t_fold, t_bloom, sub, s_fold_s, s_raw, s_fold, s_bloom })
+                indexed += 1u64
+            },
+            .Err(e) => {
+                if strict { fail err("line ${li + 1u64}: ${e.msg}") }
+                rejected += 1u64
+            },
+        }
+    }
+    (entries, id_set, indexed, rejected)
+}
+
+fn save_index(path: str, entries: Vec<Entry>) needs { std.sys.Fs } fails { CliErr } {
+    let out = std.bytes.Bytes.with_capacity(entries.len() * 160u64 + 64u64)
+    out.push_str("{\"schema_id\":"); out.push_u64(schema_id().to_u64()); out.push_str(",\"entries\":[")
+    for i: u64 in 0..entries.len() {
+        if i > 0u64 { out.push_str(",") }
+        out.push_str("{\"id\":"); push_quoted(mut out, entries[i].id)
+        out.push_str(",\"cat\":"); push_quoted(mut out, entries[i].cat)
+        out.push_str(",\"title\":"); push_quoted(mut out, entries[i].title)
+        out.push_str(",\"t_fold\":"); push_quoted(mut out, entries[i].t_fold_s)
+        out.push_str(",\"t_bloom\":\""); push_hex16(mut out, entries[i].t_bloom)
+        out.push_str("\",\"sub\":"); push_quoted(mut out, entries[i].sub)
+        out.push_str(",\"s_fold\":"); push_quoted(mut out, entries[i].s_fold_s)
+        out.push_str(",\"s_bloom\":\""); push_hex16(mut out, entries[i].s_bloom); out.push_str("\"}")
+    }
+    out.push_str("]}")
+    let s = try { out.to_str()? } catch { _ => fail err("utf8 error") }
+    try { std.sys.write_text(path, s)? } catch { _ => fail err("failed to write index $path") }
+}
+
+fn load_index(path: str) -> (Vec<Entry>, Set<str>) needs { std.sys.Fs } fails { CliErr } {
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => fail err("failed to read index $path") }
+    let v = try { std.json.Value.parse(text)? } catch { _ => fail err("invalid index JSON") }
+    if !v.is_object() { fail err("invalid index schema") }
+    let sid = if v.get_view("schema_id") is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 }
+    if sid != schema_id().to_u64() { fail err("schema mismatch") }
+    let entries = Vec.new<Entry>()
+    let id_set = Set.new<str>()
+    if v.get_view("entries") is .Some(ea) {
+        for i: u64 in 0..ea.len() {
+            if ea.at_view(i) is .Some(o) {
+                let id = if o.get_view("id") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let cat = if o.get_view("cat") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let title = if o.get_view("title") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let t_fold_s = if o.get_view("t_fold") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let t_bloom = parse_hex16(if o.get_view("t_bloom") is .Some(x) { x.as_str() ?? "0" } else { "0" })?
+                let sub = if o.get_view("sub") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let s_fold_s = if o.get_view("s_fold") is .Some(x) { x.as_str() ?? "" } else { "" }
+                let s_bloom = parse_hex16(if o.get_view("s_bloom") is .Some(x) { x.as_str() ?? "0" } else { "0" })?
+                let t_raw = Vec.with_capacity<u32>(title.len()); for c: u32 in title.chars() { t_raw.push(c) }
+                let t_fold = Vec.with_capacity<u32>(t_fold_s.len()); for c: u32 in t_fold_s.chars() { t_fold.push(c) }
+                let s_raw = Vec.with_capacity<u32>(sub.len()); for c: u32 in sub.chars() { s_raw.push(c) }
+                let s_fold = Vec.with_capacity<u32>(s_fold_s.len()); for c: u32 in s_fold_s.chars() { s_fold.push(c) }
+                let _ = id_set.insert(id.clone())
+                entries.push(Entry { id, cat, title, t_fold_s, t_raw, t_fold, t_bloom, sub, s_fold_s, s_raw, s_fold, s_bloom })
+            }
+        }
+    } else { fail err("missing entries") }
+    (entries, id_set)
+}
+
+fn load_hist(path: str) -> History needs { std.sys.Fs } fails { CliErr } {
+    let exists = try { std.sys.Fs.exists(path)? } catch { _ => false }
+    if !exists { return History { seq: 0u64, counts: Map.new<str, HistRec>() } }
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => fail err("failed to read history $path") }
+    let v = try { std.json.Value.parse(text)? } catch { _ => fail err("invalid history JSON") }
+    let seq = if v.get_view("seq") is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 }
+    let counts = Map.new<str, HistRec>()
+    if v.get_view("counts") is .Some(co) {
+        match co {
+            .Object { keys, values } => {
+                for i: u64 in 0..keys.len() {
+                    let c = if values[i].at_view(0u64) is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 }
+                    let ls = if values[i].at_view(1u64) is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 }
+                    counts.insert(keys[i].clone(), HistRec { count: c, last_seq: ls })
+                }
+            },
+            _ => { let _ = 0u8 },
+        }
+    }
+    History { seq, counts }
+}
+
+fn save_hist(path: str, hist: History) needs { std.sys.Fs } fails { CliErr } {
+    let keys = sorted_hist_keys(hist)
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"seq\":"); out.push_u64(hist.seq); out.push_str(",\"counts\":{")
+    for i: u64 in 0..keys.len() {
+        if i > 0u64 { out.push_str(",") }
+        push_quoted(mut out, keys[i])
+        if hist.counts.get_view(keys[i]) is .Some(rec) {
+            out.push_str(":["); out.push_u64(rec.count); out.push_str(","); out.push_u64(rec.last_seq); out.push_str("]")
+        }
+    }
+    out.push_str("}}")
+    let s = try { out.to_str()? } catch { _ => fail err("utf8 error") }
+    try { std.sys.write_text(path, s)? } catch { _ => fail err("failed to write history $path") }
+}
+
+fn record_exec(mut hist: History, id: str) -> u64 {
+    hist.seq += 1u64
+    let prev = if hist.counts.get_view(id) is .Some(r) { r.count } else { 0u64 }
+    let nxt = prev + 1u64
+    hist.counts.insert(id.clone(), HistRec { count: nxt, last_seq: hist.seq })
+    nxt
+}
+
+fn run_search(entries: Vec<Entry>, hist: History, cfg: Config, query: str, mut scores: Vec<i64>, mut lens: Vec<i64>) -> (u64, u64, u64, u64, Vec<Hit>) {
+    let (qr, qf, _) = encode_fold(query)
+    let qb = compute_bloom(qf)
+    let seps: u64 = 0u64
+    for i: u64 in 0..qf.len() { if classify(qf[i]) == 2u8 { seps += 1u64 } }
+    let q_eff = qf.len() - seps
+    let q_ign = is_all_lower_ascii(query)
+    let checks: u64 = 0u64; let kept: u64 = 0u64
+    let hits = Vec.new<Hit>()
+    if q_eff > 0u64 {
+        for i: u64 in 0..entries.len() {
+            if !cfg.category.is_empty() && entries[i].cat != cfg.category { continue }
+            checks += 1u64
+            let pass_p = entries[i].t_fold.len() >= q_eff && (entries[i].t_bloom & qb) == qb
+            let pass_s = !entries[i].s_fold.is_empty() && entries[i].s_fold.len() >= q_eff && (entries[i].s_bloom & qb) == qb
+            if !pass_p && !pass_s { continue }
+            kept += 1u64
+            let best: i64 = 0i64
+            if pass_p && can_subseq(qf, entries[i].t_fold) {
+                best = score_non_contig(qr, qf, q_eff, entries[i].t_raw, entries[i].t_fold, q_ign, mut scores, mut lens)
+            }
+            if pass_s && can_subseq(qf, entries[i].s_fold) {
+                let sc = score_non_contig(qr, qf, q_eff, entries[i].s_raw, entries[i].s_fold, q_ign, mut scores, mut lens)
+                if sc > best { best = sc }
+            }
+            if best > 0i64 {
+                let ec: i64 = 0i64; let recent: i64 = 0i64
+                if hist.counts.get_view(entries[i].id) is .Some(rec) {
+                    ec = if rec.count < 50u64 { rec.count.to_i64() } else { 50i64 }
+                    if rec.last_seq > 0u64 && hist.seq >= rec.last_seq && hist.seq - rec.last_seq <= 10u64 { recent = 25i64 }
+                }
+                let total = best * 100i64 + ec * cfg.mru_weight + recent
+                hits.push(Hit { id: entries[i].id.clone(), base: best, total })
+            }
+        }
+    }
+    hits.sort_by(|a, b| {
+        if a.total != b.total { return b.total.cmp(a.total) }
+        if a.base != b.base { return b.base.cmp(a.base) }
+        a.id.cmp(b.id)
+    })
+    let matched = hits.len()
+    let take = if matched < cfg.top_k { matched } else { cfg.top_k }
+    let top = Vec.with_capacity<Hit>(take)
+    for i: u64 in 0..take { top.push(Hit { id: hits[i].id.clone(), base: hits[i].base, total: hits[i].total }) }
+    (entries.len(), checks, kept, matched, top)
+}
+
+fn fmt_search(q: str, total: u64, kept: u64, matched: u64, top: Vec<Hit>) -> str {
+    let b = std.bytes.Bytes.with_capacity(128u64)
+    b.push_str("{\"cmd\":\"search\",\"q\":"); push_quoted(mut b, q)
+    b.push_str(",\"total\":"); b.push_u64(total); b.push_str(",\"bloom_kept\":"); b.push_u64(kept)
+    b.push_str(",\"matched\":"); b.push_u64(matched); b.push_str(",\"top\":[")
+    for i: u64 in 0..top.len() {
+        if i > 0u64 { b.push_str(",") }
+        b.push_str("{\"id\":"); push_quoted(mut b, top[i].id)
+        b.push_str(",\"base\":"); b.push_i64(top[i].base); b.push_str(",\"total\":"); b.push_i64(top[i].total); b.push_str("}")
+    }
+    b.push_str("]}")
+    b.to_str() ?? "{}"
+}
+
+fn get_flag(args: Vec<str>, name: str) -> Option<str> fails { CliErr } {
+    for i: u64 in 0..args.len() {
+        if args[i] == name {
+            if i + 1u64 >= args.len() { fail err("missing value for $name") }
+            return .Some(args[i + 1u64].clone())
+        }
+    }
+    .None
+}
+
+fn has_arg(args: Vec<str>, name: str) -> bool {
+    for i: u64 in 0..args.len() { if args[i] == name { return true } }
+    false
+}
+
+fn write_line(s: str) needs { std.sys.Stdio } fails { CliErr } {
+    let b = std.bytes.Bytes.with_capacity(s.len() + 1u64)
+    b.push_str(s); b.push_byte(10u8)
+    try { std.sys.Stdio.write_out(b.view_of())? } catch { _ => fail err("stdout write failed") }
+}
+
+fn read_line(mut pending: std.bytes.Bytes) -> Option<str> needs { std.sys.Stdio } fails { CliErr } {
+    while true {
+        let bv = pending.view_of()
+        for i: u64 in 0..bv.len() {
+            if bv[i] == 10u8 {
+                let lb = std.bytes.Bytes.with_capacity(i); lb.push_bytes(bv[0..i])
+                let rb = std.bytes.Bytes.with_capacity(bv.len() - i - 1u64)
+                if i + 1u64 < bv.len() { rb.push_bytes(bv[(i + 1u64)..bv.len()]) }
+                pending = rb
+                return .Some(try { lb.to_str()? } catch { _ => fail err("invalid utf8") })
+            }
+        }
+        let chunk = std.bytes.Bytes.with_capacity(4096u64)
+        let n = try { std.sys.Stdio.read_in(mut chunk)? } catch { _ => fail err("stdin read error") }
+        if n == 0u64 {
+            if pending.is_empty() { return .None }
+            let s = try { pending.to_str()? } catch { _ => fail err("invalid utf8") }
+            pending = std.bytes.Bytes.new(); return .Some(s)
+        }
+        pending.push_bytes(chunk.view_of())
+    }
+    .None
+}
+
+fn run_cli(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { CliErr } {
+    if args.is_empty() { fail err("missing subcommand") }
+    if args[0] == "--version" { write_line("cmdpal 1.0.0")?; return }
+    let cmd = args[0]; let rest = args.slice(1u64, args.len())
+    let scores = Vec.with_capacity<i64>(256u64); let lens = Vec.with_capacity<i64>(256u64)
+    if cmd == "index" {
+        let cat_p = if get_flag(rest, "--catalog")? is .Some(s) { s } else { fail err("missing --catalog") }
+        let idx_p = if get_flag(rest, "--index")? is .Some(s) { s } else { fail err("missing --index") }
+        let _ = load_config(get_flag(rest, "--config")?)?
+        let (entries, _, indexed, rejected) = build_index(read_src(cat_p)?, has_arg(rest, "--strict"))?
+        save_index(idx_p, entries)?
+        let ih = index_hash(entries); let sid = schema_id().to_u64()
+        write_line("{\"cmd\":\"index\",\"indexed\":$indexed,\"rejected\":$rejected,\"schema_id\":$sid,\"index_hash\":\"$ih\"}")?
+    } else if cmd == "search" {
+        let idx_p = if get_flag(rest, "--index")? is .Some(s) { s } else { fail err("missing --index") }
+        let q = if get_flag(rest, "--query")? is .Some(s) { s } else { fail err("missing --query") }
+        let cfg = load_config(get_flag(rest, "--config")?)?
+        let (entries, _) = load_index(idx_p)?
+        let hist = if get_flag(rest, "--state")? is .Some(sp) { load_hist(sp)? } else { History { seq: 0u64, counts: Map.new<str, HistRec>() } }
+        let (tot, _, kept, matched, top) = run_search(entries, hist, cfg, q, mut scores, mut lens)
+        write_line(fmt_search(q, tot, kept, matched, top))?
+    } else if cmd == "exec" {
+        let idx_p = if get_flag(rest, "--index")? is .Some(s) { s } else { fail err("missing --index") }
+        let st_p = if get_flag(rest, "--state")? is .Some(s) { s } else { fail err("missing --state") }
+        let id = if get_flag(rest, "--id")? is .Some(s) { s } else { fail err("missing --id") }
+        let (_, id_set) = load_index(idx_p)?
+        if !id_set.contains(id) { fail err("unknown command id: $id") }
+        let hist = load_hist(st_p)?
+        let c = record_exec(mut hist, id)
+        save_hist(st_p, hist)?
+        let sh = state_hash(hist)
+        let b = std.bytes.Bytes.new()
+        b.push_str("{\"cmd\":\"exec\",\"id\":"); push_quoted(mut b, id)
+        b.push_str(",\"count\":"); b.push_u64(c); b.push_str(",\"seq\":"); b.push_u64(hist.seq)
+        b.push_str(",\"state_hash\":\"$sh\"}")
+        write_line(b.to_str() ?? "{}")?
+    } else if cmd == "batch" {
+        let cat_p = if get_flag(rest, "--catalog")? is .Some(s) { s } else { fail err("missing --catalog") }
+        let ops_p = if get_flag(rest, "--ops")? is .Some(s) { s } else { fail err("missing --ops") }
+        let idx_p = if get_flag(rest, "--index")? is .Some(s) { s } else { fail err("missing --index") }
+        let st_p = if get_flag(rest, "--state")? is .Some(s) { s } else { fail err("missing --state") }
+        let cfg = load_config(get_flag(rest, "--config")?)?
+        let (entries, id_set, indexed, _) = build_index(read_src(cat_p)?, false)?
+        save_index(idx_p, entries)?
+        let hist = History { seq: 0u64, counts: Map.new<str, HistRec>() }
+        let searches: u64 = 0u64; let execs: u64 = 0u64; let b_ch: u64 = 0u64; let b_kp: u64 = 0u64; let t_m: u64 = 0u64
+        let rh: u64 = 0xcbf29ce484222325u64
+        let lines = read_src(ops_p)?.lines()
+        for li: u64 in 0..lines.len() {
+            let line = lines[li].trim()
+            if line.is_empty() { continue }
+            let v = try { std.json.Value.parse(line)? } catch { _ => fail err("invalid op JSON") }
+            let op = if v.get_view("op") is .Some(x) { x.as_str() ?? "" } else { "" }
+            if op == "search" {
+                let q = if v.get_view("q") is .Some(x) { if x.as_str() is .Some(s) { s } else { fail err("invalid q") } } else { fail err("invalid q") }
+                let (_, ch, kp, m, top) = run_search(entries, hist, cfg, q, mut scores, mut lens)
+                searches += 1u64; b_ch += ch; b_kp += kp; t_m += m
+                rh = fnv_u64(rh, m)
+                for hi: u64 in 0..top.len() {
+                    rh = fnv_str(rh, top[hi].id)
+                    rh = fnv_u64(fnv_u64(rh, top[hi].base.to_u64()), top[hi].total.to_u64())
+                }
+            } else if op == "exec" {
+                let id = if v.get_view("id") is .Some(x) { if x.as_str() is .Some(s) { s } else { fail err("invalid id") } } else { fail err("invalid id") }
+                if !id_set.contains(id) { fail err("unknown command id: $id") }
+                let c = record_exec(mut hist, id); execs += 1u64
+                rh = fnv_u64(fnv_u64(fnv_str(rh, id), c), hist.seq)
+            } else { fail err("unknown batch op: $op") }
+        }
+        save_hist(st_p, hist)?
+        let rhs = hex16_str(rh); let sh = state_hash(hist)
+        write_line("{\"cmd\":\"batch\",\"indexed\":$indexed,\"searches\":$searches,\"execs\":$execs,\"bloom_checks\":$b_ch,\"bloom_kept\":$b_kp,\"total_matches\":$t_m,\"result_hash\":\"$rhs\",\"state_hash\":\"$sh\"}")?
+    } else if cmd == "serve" {
+        let idx_p = if get_flag(rest, "--index")? is .Some(s) { s } else { fail err("missing --index") }
+        let cfg = load_config(get_flag(rest, "--config")?)?
+        let (entries, id_set) = load_index(idx_p)?
+        let hist = if get_flag(rest, "--state")? is .Some(sp) { load_hist(sp)? } else { History { seq: 0u64, counts: Map.new<str, HistRec>() } }
+        let pending = std.bytes.Bytes.new()
+        while true {
+            if read_line(mut pending)? is .Some(raw) {
+                let t = raw.trim()
+                if t.is_empty() { continue }
+                if t == "QUIT" { write_line("{\"ok\":true,\"bye\":true}")?; break }
+                else if t.starts_with("SEARCH ") {
+                    let q = t[7..t.len()].clone()
+                    let (tot, _, kept, matched, top) = run_search(entries, hist, cfg, q, mut scores, mut lens)
+                    write_line(fmt_search(q, tot, kept, matched, top))?
+                } else if t.starts_with("EXEC ") {
+                    let id = t[5..t.len()].trim()
+                    if !id_set.contains(id) { write_line("{\"ok\":false,\"error\":\"unknown id\"}")? }
+                    else {
+                        let c = record_exec(mut hist, id); let sh = state_hash(hist)
+                        let b = std.bytes.Bytes.new()
+                        b.push_str("{\"ok\":true,\"id\":"); push_quoted(mut b, id)
+                        b.push_str(",\"count\":"); b.push_u64(c); b.push_str(",\"seq\":"); b.push_u64(hist.seq)
+                        b.push_str(",\"state_hash\":\"$sh\"}")
+                        write_line(b.to_str() ?? "{}")?
+                    }
+                } else if t == "STATS" {
+                    let ha = std.perf.heap_allocs(); let hb = std.perf.heap_bytes(); let bc = std.perf.buffer_copies()
+                    write_line("{\"ok\":true,\"entries\":${entries.len()},\"seq\":${hist.seq},\"heap_allocs\":$ha,\"heap_bytes\":$hb,\"buffer_copies\":$bc}")?
+                } else { write_line("{\"ok\":false,\"error\":\"unknown command\"}")? }
+            } else { break }
+        }
+    } else { fail err("unknown subcommand: $cmd") }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let res = try run_cli(args)
+        match res {
+            .Ok(()) => 0u8,
+            .Err(e) => { std.sys.Stdio.eprintln("error: ${e.msg}"); 2u8 },
+        }
+    }
+}

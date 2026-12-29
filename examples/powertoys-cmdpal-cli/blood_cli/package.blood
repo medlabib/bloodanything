@@ -1,0 +1,7 @@
+Package {
+    name: "cmdpal_blood"
+    src: "."
+    entry: "cmdpal_blood.main"
+    caps: [.Env, .Fs, .Stdio]
+    test_caps: []
+}

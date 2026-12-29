@@ -1,0 +1,158 @@
+// Port of `cmdpal_core.py::score_cmdpal_batch` (Microsoft.CmdPal.Common.Text).
+namespace ba.cmdpal_core_py_score_cmdpal_batch;
+
+@derive(Eq, Show)
+pub struct PortError { pub error_type: str, pub message: str }
+
+struct Hit { idx: u64, score: i64 }
+
+fn bad(msg: str) -> PortError { PortError { error_type: "ValueError", message: msg.clone() } }
+
+fn classify(c: u32) -> u8 {
+    if c == 47u32 || c == 92u32 { return 1u8 }
+    if c == 32u32 || c == 34u32 || c == 39u32 || c == 45u32 || c == 46u32 || c == 58u32 || c == 95u32 { return 2u8 }
+    0u8
+}
+
+fn fold_char(c: u32) -> u32 {
+    if c == 92u32 { return 47u32 }
+    if (c >= 97u32 && c <= 122u32) || (c >= 224u32 && c <= 254u32 && c != 247u32) { return c - 32u32 }
+    c
+}
+
+fn is_upper(c: u32) -> bool {
+    (c >= 65u32 && c <= 90u32) || (c >= 192u32 && c <= 222u32 && c != 215u32) || c == 304u32
+}
+
+fn is_all_lower(s: str) -> bool {
+    let b: [u8] = s
+    for i: u64 in 0..b.len() { if b[i] >= 65u8 && b[i] <= 90u8 { return false } }
+    true
+}
+
+@overflow(wrap)
+fn bhash(c: u32) -> u32 { c * 0x045d9f3bu32 }
+
+fn bloom(f: Vec<u32>) -> u64 {
+    let b: u64 = 0u64
+    for i: u64 in 0..f.len() {
+        let c = f[i]
+        if classify(c) == 2u8 { continue }
+        let h = bhash(c)
+        b = b | (1u64 << (h & 31u32).to_u64()) | (1u64 << (((h >> 16u32) & 31u32) + 32u32).to_u64())
+        if b == 0xffffffffffffffffu64 { break }
+    }
+    b
+}
+
+fn can_subseq(qf: Vec<u32>, tf: Vec<u32>) -> bool {
+    let qi: u64 = 0u64; let ti: u64 = 0u64
+    while qi < qf.len() && ti < tf.len() {
+        if classify(qf[qi]) == 2u8 { qi += 1u64; continue }
+        if qf[qi] == tf[ti] { qi += 1u64 }
+        ti += 1u64
+    }
+    while qi < qf.len() && classify(qf[qi]) == 2u8 { qi += 1u64 }
+    qi == qf.len()
+}
+
+fn score_dp(qr: Vec<u32>, qf: Vec<u32>, qeff: u64, tr: Vec<u32>, tf: Vec<u32>, ign: bool) -> i64 {
+    let ql = qf.len(); let tl = tf.len()
+    let scb: i64 = if ign { 0i64 } else { 1i64 }
+    let scores = Vec.filled<i64>(tl, 0i64); let lens = Vec.filled<i64>(tl, 0i64)
+    let qi_eff: u64 = 0u64
+    for qi: u64 in 0..ql {
+        let qcf = qf[qi]; let qck = classify(qcf)
+        if qck == 2u8 { continue }
+        let q_up = is_upper(qr[qi])
+        let left: i64 = 0i64; let diag: i64 = 0i64; let dseq: i64 = 0i64
+        for ti: u64 in 0..(tl - qeff + qi_eff + 1u64) {
+            let up = scores[ti]; let useq = lens[ti]; let cs: i64 = 0i64
+            if (diag != 0i64 || qi_eff == 0u64) && (qcf == tf[ti] || (qck == 2u8 && classify(tf[ti]) == 2u8)) {
+                let sc: i64 = 1i64 + (if dseq > 0i64 { dseq * 5i64 } else { 0i64 })
+                if scb != 0i64 && q_up == is_upper(tr[ti]) { sc += 1i64 }
+                if ti == 0u64 { cs = sc + 8i64 }
+                else {
+                    let tpf = tf[ti - 1u64]; let tpk = classify(tpf)
+                    if tpk != 0u8 {
+                        sc += if tpk == 1u8 { 5i64 } else { 4i64 }
+                        if dseq == 0i64 && qi > 0u64 && classify(qf[qi - 1u64]) == 2u8 {
+                            sc += 2i64
+                            if tpk == 2u8 && qf[qi - 1u64] == tpf { sc += 1i64 }
+                        }
+                        cs = sc
+                    } else if dseq == 0i64 && is_upper(tr[ti]) { cs = sc + 2i64 } else { cs = sc }
+                }
+            }
+            let cand = diag + cs
+            if cs != 0i64 && cand >= left { scores[ti] = cand; lens[ti] = dseq + 1i64; left = cand }
+            else { scores[ti] = left; lens[ti] = 0i64 }
+            diag = up; dseq = useq
+        }
+        if left == 0i64 { return 0i64 }
+        qi_eff += 1u64
+        if qi_eff == qeff { return left }
+    }
+    scores[tl - 1u64]
+}
+
+fn strict_u64(v: view std.json.Value) -> Option<u64> {
+    if !v.is_number() { return .None }
+    let e = std.json.Value.encode(v.clone())
+    if e.contains(".") || e.contains("e") || e.contains("E") { return .None }
+    v.as_u64()
+}
+
+fn json_quote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    b.to_str() ?? "\"\""
+}
+
+pub fn dispatch(fn_name: str, args_json: str) -> str fails { PortError } {
+    if fn_name == "score_cmdpal_batch" { return port_score_cmdpal_batch(args_json)? }
+    fail PortError { error_type: "UnknownFunction", message: "unknown function: $fn_name" }
+}
+
+fn port_score_cmdpal_batch(args_json: str) -> str fails { PortError } {
+    let av = try { std.json.Value.parse(args_json)? } catch { _ => fail bad("invalid argument envelope") }
+    let raw = match av.at_view(0u64) {
+        .Some(v) => match v.as_str() { .Some(s) => s, .None => fail PortError { error_type: "TypeError", message: "expected str argument" } },
+        .None => fail PortError { error_type: "TypeError", message: "missing argument 0" },
+    }
+    let p = try { std.json.Value.parse(raw)? } catch { _ => fail bad("invalid JSON payload") }
+    if !p.is_object() { fail bad("expected JSON object") }
+    let q = if p.get_view("q") is .Some(v) { if v.as_str() is .Some(s) { s } else { fail bad("invalid q") } } else { fail bad("invalid q") }
+    let items_v = if p.get_view("items") is .Some(v) { if v.is_array() { v } else { fail bad("invalid items") } } else { fail bad("invalid items") }
+    let lim = if p.get_view("lim") is .Some(v) { if strict_u64(v) is .Some(n) { if n <= 1000u64 { n } else { fail bad("invalid lim") } } else { fail bad("invalid lim") } } else { fail bad("invalid lim") }
+    let qr = Vec.new<u32>(); let qf = Vec.new<u32>(); let seps: u64 = 0u64
+    for c: u32 in q.chars() { let fc = fold_char(c); qr.push(c); qf.push(fc); if classify(fc) == 2u8 { seps += 1u64 } }
+    let qb = bloom(qf); let qeff = qf.len() - seps; let ign = is_all_lower(q)
+    let kept: u64 = 0u64; let hits = Vec.new<Hit>()
+    for i: u64 in 0..items_v.len() {
+        let pair = if items_v.at_view(i) is .Some(el) { if el.is_array() && el.len() == 2u64 { el } else { fail bad("invalid items") } } else { fail bad("invalid items") }
+        let t_s = if pair.at_view(0u64) is .Some(x) { if x.as_str() is .Some(s) { s } else { fail bad("invalid items") } } else { fail bad("invalid items") }
+        let s_s = if pair.at_view(1u64) is .Some(x) { if x.as_str() is .Some(s) { s } else { fail bad("invalid items") } } else { fail bad("invalid items") }
+        if qeff == 0u64 { continue }
+        let tr = Vec.new<u32>(); let tf = Vec.new<u32>(); for c: u32 in t_s.chars() { tr.push(c); tf.push(fold_char(c)) }
+        let sr = Vec.new<u32>(); let sf = Vec.new<u32>(); for c: u32 in s_s.chars() { sr.push(c); sf.push(fold_char(c)) }
+        let tb = bloom(tf); let sb = if sf.is_empty() { 0u64 } else { bloom(sf) }
+        let pp = tf.len() >= qeff && (tb & qb) == qb
+        let ps = !sf.is_empty() && sf.len() >= qeff && (sb & qb) == qb
+        if !pp && !ps { continue }
+        kept += 1u64
+        let best: i64 = if pp && can_subseq(qf, tf) { score_dp(qr, qf, qeff, tr, tf, ign) } else { 0i64 }
+        if ps && can_subseq(qf, sf) { let sc = score_dp(qr, qf, qeff, sr, sf, ign); if sc > best { best = sc } }
+        if best > 0i64 { hits.push(Hit { idx: i, score: best }) }
+    }
+    hits.sort_by(|a, b| { if a.score != b.score { return b.score.cmp(a.score) }; a.idx.cmp(b.idx) })
+    let out = std.bytes.Bytes.with_capacity(96u64)
+    out.push_str("{\"k\":"); out.push_u64(kept); out.push_str(",\"m\":"); out.push_u64(hits.len()); out.push_str(",\"t\":[")
+    let take = if hits.len() < lim { hits.len() } else { lim }
+    for i: u64 in 0..take {
+        if i > 0u64 { out.push_str(",") }
+        out.push_str("["); out.push_u64(hits[i].idx); out.push_str(","); out.push_i64(hits[i].score); out.push_str("]")
+    }
+    out.push_str("]}")
+    json_quote(out.to_str() ?? "{}")
+}

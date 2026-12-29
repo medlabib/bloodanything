@@ -1,0 +1,251 @@
+// Port of `spot_core.py::run_spot_core` (examples/spotify-cli-app/spot_core.py)
+// Combines librespot SpotifyId/SpotifyUri, SplitMix64 shuffle, RangeSet, and FNV-1a hash.
+namespace ba.spot_core_py_run_spot_core;
+
+@derive(Eq, Show)
+pub struct PortError { pub error_type: str, pub message: str }
+
+struct Range { start: u64, length: u64 }
+struct RangeSet { ranges: Vec<Range> }
+
+fn bad(msg: str) -> PortError { PortError { error_type: "ValueError", message: msg.clone() } }
+
+fn b62_digit(i: u64) -> u8 {
+    if i < 10u64 { (48u64 + i).to_u8() } else if i < 36u64 { (87u64 + i).to_u8() } else { (29u64 + i).to_u8() }
+}
+
+fn b62_val(b: u8) -> i64 {
+    if b >= 48u8 && b <= 57u8 { (b - 48u8).to_i64() }
+    else if b >= 97u8 && b <= 122u8 { (b - 87u8).to_i64() }
+    else if b >= 65u8 && b <= 90u8 { (b - 29u8).to_i64() }
+    else { -1i64 }
+}
+
+fn b62_norm(src: str) -> str fails { PortError } {
+    if src.len() != 22u64 { fail bad("invalid base62 id") }
+    let w = Vec.filled<u32>(4u64, 0u32)
+    let sb: [u8] = src
+    for i: u64 in 0..22u64 {
+        let pv = b62_val(sb[i])
+        if pv < 0i64 { fail bad("invalid base62 id") }
+        let carry: u64 = pv.to_u64()
+        let k: u64 = 4u64
+        while k > 0u64 {
+            k -= 1u64; carry += w[k].to_u64() * 62u64
+            w[k] = (carry & 0xffffffffu64).to_u32(); carry = carry >> 32u64
+        }
+        if carry != 0u64 { fail bad("invalid base62 id") }
+    }
+    let dst = Vec.filled<u8>(22u64, 0u8); let len: u64 = 0u64
+    for li: u64 in 0..4u64 {
+        let carry = w[li].to_u64()
+        for j: u64 in 0..len { carry += dst[j].to_u64() << 32u64; dst[j] = (carry % 62u64).to_u8(); carry = carry / 62u64 }
+        while carry > 0u64 { if len < 22u64 { dst[len] = (carry % 62u64).to_u8(); len += 1u64 }; carry = carry / 62u64 }
+    }
+    let out = std.bytes.Bytes.with_capacity(22u64); let idx: u64 = 22u64
+    while idx > 0u64 { idx -= 1u64; out.push_byte(b62_digit(dst[idx].to_u64())) }
+    out.to_str() ?? ""
+}
+
+fn is_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    let b: [u8] = s
+    for i: u64 in 0..b.len() { if b[i] < 48u8 || b[i] > 57u8 { return false } }
+    true
+}
+
+fn norm_uri(src: str) -> str fails { PortError } {
+    let parts = src.split(":")
+    if parts.len() < 3u64 || parts[0] != "spotify" { fail bad("invalid uri") }
+    if parts[1] == "user" {
+        if parts.len() < 5u64 || parts[2].is_empty() || parts[3] != "playlist" { fail bad("invalid uri") }
+        let b62 = b62_norm(parts[4])?; let u = parts[2]; return "spotify:user:$u:playlist:$b62"
+    }
+    let k = parts[1]
+    if k == "track" || k == "album" || k == "artist" || k == "episode" || k == "show" || k == "playlist" {
+        if parts.len() != 3u64 { fail bad("invalid uri") }
+        let b62 = b62_norm(parts[2])?; return "spotify:$k:$b62"
+    }
+    if k == "local" {
+        if parts.len() != 6u64 || !is_digits(parts[5]) { fail bad("invalid uri") }
+        let sec = try { std.num.parse_u64(parts[5])? } catch { _ => fail bad("invalid uri") }
+        let a = parts[2]; let al = parts[3]; let t = parts[4]; return "spotify:local:$a:$al:$t:$sec"
+    }
+    fail bad("invalid uri")
+}
+
+fn rs_insert(mut rs: RangeSet, idx: u64, s: u64, l: u64) {
+    let j = rs.ranges.len(); rs.ranges.push(Range { start: 0u64, length: 0u64 })
+    while j > idx { rs.ranges[j] = Range { start: rs.ranges[j - 1u64].start, length: rs.ranges[j - 1u64].length }; j -= 1u64 }
+    rs.ranges[idx] = Range { start: s, length: l }
+}
+
+fn rs_rem(mut rs: RangeSet, idx: u64) -> Range {
+    let r = Range { start: rs.ranges[idx].start, length: rs.ranges[idx].length }
+    let j = idx
+    while j + 1u64 < rs.ranges.len() { rs.ranges[j] = Range { start: rs.ranges[j + 1u64].start, length: rs.ranges[j + 1u64].length }; j += 1u64 }
+    let _ = try rs.ranges.pop(); r
+}
+
+fn rs_add(mut rs: RangeSet, s: u64, l: u64) {
+    if l == 0u64 { return }
+    let e = s + l; let n = rs.ranges.len()
+    for i: u64 in 0..n {
+        let cs = rs.ranges[i].start; let ce = cs + rs.ranges[i].length
+        if e < cs { rs_insert(mut rs, i, s, l); return }
+        if s <= ce && cs <= e {
+            let ns = s; let ne = e
+            while i < rs.ranges.len() && rs.ranges[i].start <= ne {
+                let c = rs_rem(mut rs, i)
+                if c.start < ns { ns = c.start }
+                if c.start + c.length > ne { ne = c.start + c.length }
+            }
+            rs_insert(mut rs, i, ns, ne - ns); return
+        }
+    }
+    rs.ranges.push(Range { start: s, length: l })
+}
+
+fn rs_sub(mut rs: RangeSet, s: u64, l: u64) {
+    if l == 0u64 { return }
+    let e = s + l; let n = rs.ranges.len()
+    for i: u64 in 0..n {
+        let cs = rs.ranges[i].start; let ce = cs + rs.ranges[i].length
+        if e <= cs { return }
+        if s <= cs && cs < e {
+            while i < rs.ranges.len() && rs.ranges[i].start + rs.ranges[i].length <= e { let _ = rs_rem(mut rs, i) }
+            if i < rs.ranges.len() && rs.ranges[i].start < e {
+                rs.ranges[i].length -= e - rs.ranges[i].start; rs.ranges[i].start = e
+            }
+            return
+        }
+        if e < ce {
+            let ll = s - cs; rs.ranges[i] = Range { start: e, length: ce - e }; rs_insert(mut rs, i, cs, ll); return
+        }
+        if s < ce { rs.ranges[i].length = s - cs }
+    }
+}
+
+fn rs_clone(rs: RangeSet) -> RangeSet {
+    let out = Vec.with_capacity<Range>(rs.ranges.len())
+    for i: u64 in 0..rs.ranges.len() { out.push(Range { start: rs.ranges[i].start, length: rs.ranges[i].length }) }
+    RangeSet { ranges: out }
+}
+
+fn rs_minus(a: RangeSet, b: RangeSet) -> RangeSet {
+    let out = rs_clone(a)
+    for i: u64 in 0..b.ranges.len() { rs_sub(mut out, b.ranges[i].start, b.ranges[i].length) }
+    out
+}
+
+fn rs_len(rs: RangeSet) -> u64 {
+    let t: u64 = 0u64
+    for i: u64 in 0..rs.ranges.len() { t += rs.ranges[i].length }
+    t
+}
+
+@overflow(wrap)
+fn sm_step(s: u64) -> u64 { s + 0x9e3779b97f4a7c15u64 }
+
+@overflow(wrap)
+fn sm_mix(s: u64) -> u64 {
+    let z = (s ^ (s >> 30u64)) * 0xbf58476d1ce4e5b9u64
+    z = (z ^ (z >> 27u64)) * 0x94d049bb133111ebu64
+    z ^ (z >> 31u64)
+}
+
+@overflow(wrap)
+fn fnv_u64(h: u64, x: u64) -> u64 {
+    let a = h; let sh: u64 = 0u64
+    while sh < 64u64 { a = (a ^ ((x >> sh) & 0xffu64)) * 0x100000001b3u64; sh += 8u64 }
+    a
+}
+
+fn strict_u64(v: view std.json.Value) -> Option<u64> {
+    if !v.is_number() { return .None }
+    let e = std.json.Value.encode(v.clone())
+    if e.contains(".") || e.contains("e") || e.contains("E") { return .None }
+    v.as_u64()
+}
+
+fn json_quote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    b.to_str() ?? "\"\""
+}
+
+pub fn dispatch(fn_name: str, args_json: str) -> str fails { PortError } {
+    if fn_name == "run_spot_core" { return port_run_spot_core(args_json)? }
+    fail PortError { error_type: "UnknownFunction", message: "unknown function: $fn_name" }
+}
+
+fn port_run_spot_core(args_json: str) -> str fails { PortError } {
+    let av = try { std.json.Value.parse(args_json)? } catch { _ => fail bad("invalid argument envelope") }
+    let raw = match av.at_view(0u64) {
+        .Some(v) => match v.as_str() { .Some(s) => s, .None => fail PortError { error_type: "TypeError", message: "expected str argument" } },
+        .None => fail PortError { error_type: "TypeError", message: "missing argument 0" },
+    }
+    let p = try { std.json.Value.parse(raw)? } catch { _ => fail bad("invalid JSON payload") }
+    if !p.is_object() { fail bad("expected JSON object") }
+    let uris_v = if p.get_view("uris") is .Some(uv) {
+        if !uv.is_array() { fail bad("invalid uris") }
+        uv
+    } else { fail bad("invalid uris") }
+    for i: u64 in 0..uris_v.len() {
+        let _ = if uris_v.at_view(i) is .Some(el) { if el.is_str() { 0u8 } else { fail bad("invalid uris") } } else { fail bad("invalid uris") }
+    }
+    let seed = if p.get_view("seed") is .Some(v) { if strict_u64(v) is .Some(n) { n } else { fail bad("invalid seed") } } else { fail bad("invalid seed") }
+    let fs = if p.get_view("fs") is .Some(v) { if strict_u64(v) is .Some(n) { if n >= 1u64 && n <= 1073741824u64 { n } else { fail bad("invalid fs") } } else { fail bad("invalid fs") } } else { fail bad("invalid fs") }
+    let ev_arr = if p.get_view("evs") is .Some(evv) {
+        if !evv.is_array() { fail bad("invalid evs") }
+        evv
+    } else { fail bad("invalid evs") }
+    let norm = Vec.new<str>()
+    for i: u64 in 0..uris_v.len() {
+        let s = if uris_v.at_view(i) is .Some(el) { if el.as_str() is .Some(x) { x } else { fail bad("invalid uris") } } else { fail bad("invalid uris") }
+        norm.push(norm_uri(s)?)
+    }
+    let order = Vec.with_capacity<u64>(norm.len())
+    for i: u64 in 0..norm.len() { order.push(i) }
+    if order.len() > 1u64 {
+        let rng = seed; let i = order.len() - 1u64
+        while i > 0u64 { rng = sm_step(rng); order.swap(i, sm_mix(rng) % (i + 1u64)); i -= 1u64 }
+    }
+    let dl = RangeSet { ranges: Vec.new<Range>() }; let req = RangeSet { ranges: Vec.new<Range>() }; let gaps: u64 = 0u64
+    for i: u64 in 0..ev_arr.len() {
+        let ev = if ev_arr.at_view(i) is .Some(x) { if x.is_object() { x } else { fail bad("invalid ev") } } else { fail bad("invalid ev") }
+        let op = if ev.get_view("op") is .Some(ov) { if ov.as_str() is .Some(x) { x } else { fail bad("invalid ev") } } else { fail bad("invalid ev") }
+        if op == "req" || op == "recv" || op == "evict" {
+            let s = if ev.get_view("s") is .Some(sv) { if strict_u64(sv) is .Some(n) { n } else { fail bad("invalid ev") } } else { fail bad("invalid ev") }
+            let l = if ev.get_view("l") is .Some(lv) { if strict_u64(lv) is .Some(n) { n } else { fail bad("invalid ev") } } else { fail bad("invalid ev") }
+            if s > fs || l > fs - s { fail bad("invalid ev") }
+            if op == "recv" { rs_add(mut dl, s, l); rs_sub(mut req, s, l) }
+            else if op == "req" {
+                let pr = RangeSet { ranges: Vec.new<Range>() }; rs_add(mut pr, s, l)
+                let m = rs_minus(pr, dl)
+                for j: u64 in 0..m.ranges.len() { rs_add(mut req, m.ranges[j].start, m.ranges[j].length) }
+            } else { rs_sub(mut dl, s, l) }
+        } else if op == "seek" {
+            let pos = if ev.get_view("p") is .Some(pv) { if strict_u64(pv) is .Some(n) { n } else { fail bad("invalid ev") } } else { fail bad("invalid ev") }
+            if pos > fs { fail bad("invalid ev") }
+            let w = if 65536u64 < fs - pos { 65536u64 } else { fs - pos }
+            if w > 0u64 {
+                let pr = RangeSet { ranges: Vec.new<Range>() }; rs_add(mut pr, pos, w)
+                gaps += rs_len(rs_minus(rs_minus(pr, dl), req))
+            }
+        } else { fail bad("invalid ev") }
+    }
+    let h: u64 = 0xcbf29ce484222325u64
+    for i: u64 in 0..order.len() { h = fnv_u64(h, order[i]) }
+    let dl_b = rs_len(dl); h = fnv_u64(fnv_u64(h, dl_b), gaps)
+    let out = std.bytes.Bytes.with_capacity(128u64)
+    out.push_str("{\"n\":"); out.push_u64(norm.len()); out.push_str(",\"dl\":"); out.push_u64(dl_b)
+    out.push_str(",\"g\":"); out.push_u64(gaps); out.push_str(",\"h\":\"")
+    let sh: u64 = 64u64
+    while sh > 0u64 { sh -= 4u64; let nib = ((h >> sh) & 0xfu64).to_u8(); out.push_byte(if nib < 10u8 { 48u8 + nib } else { 87u8 + nib }) }
+    out.push_str("\",\"hd\":")
+    let hd = if order.is_empty() { "" } else { norm[order[0]] }
+    std.json.push_str_with(mut out, hd, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    out.push_str("}")
+    json_quote(out.to_str() ?? "{}")
+}

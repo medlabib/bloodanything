@@ -134,6 +134,17 @@ Measured on the release binary against the included examples:
 | `spotify-audio-rangeset` (96-event session, native) | FFI: Python `878.0µs` vs Blood `90.0µs` (**9.76× faster**, `linearity_ok=true`); in-proc: Rust `12.43µs` vs Blood `12.85µs` vs TS `63.21µs` vs Python `641.40µs` |
 | `powertoys-cmdpal-fuzzy` (64-item palette, native) | FFI: Python `968.0µs` vs Blood `81.0µs` (**11.95× faster**, `linearity_ok=true`); in-proc: Blood `36.14µs` vs C# `.NET 10` `40.11µs` vs Rust `41.22µs` vs TS `315.29µs` vs Python `1134.34µs` |
 
+### Full-Application End-to-End Benchmarks (`spotctl` & `cmdpal`, D1–D5)
+
+Complete standalone runnable CLI applications (file/`stdin`/`stdout` I/O, config parsing, disk state/index persistence, interactive `serve` daemon, exit `0`/`2` errors, `100%` hash parity across every implementation, measured via `os.wait4` `rusage`, `/proc/<pid>` sampling, `strip`/`gzip -9`, and `blood-anything gate/fuzz/bench`):
+
+| Full CLI App | Cold Startup (`--version`) | Large End-to-End CPU / Wall | Warm `serve` p50 (Steady RSS) | Standalone ELF (Stripped / `gzip -9`) | Core Unit (`blood-anything`) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [`spotctl`](examples/spotify-cli-app/) (`librespot`, 20k tracks / 40k events) | Blood **`2.15 ms`** vs Rust `2.37 ms`, Python `71.5 ms`, Node `187.2 ms` | Blood **`129.3 ms` CPU** (`169.8 ms` wall\*) vs Rust `150.9 ms` (`159.9 ms`), Node `1.50 s`, Python `2.80 s` | Blood **`3.13 ms`** (`41.7 MB`) vs Rust `3.23 ms` (`48.7 MB`), Node `226.1 ms`, Python `540.7 ms` | Blood **`376 KB`** (`191 KB` gz) vs Rust `449 KB` (`250 KB` gz) | `11/11` PASS, `0` fuzz div., **32.70×** (`20µs` vs `654µs`) |
+| [`cmdpal`](examples/powertoys-cmdpal-cli/) (PowerToys `Text/`, 25k cmds / 500 ops) | Blood **`1.97 ms`** vs Rust `2.47 ms`, Python `63.0 ms`, `.NET 10` `81.8 ms`, Node `210.1 ms` | Blood **`3.83 s` CPU** (`3.92 s` wall) vs Rust `4.30 s` (`4.33 s`), `.NET 10` `5.93 s`, Node `14.69 s`, Python `169.45 s` | Blood **`9.36 ms`** (`61.1 MB`) vs Rust `10.77 ms` (`81.8 MB`), `.NET 10` `11.59 ms` (`111.9 MB`), Node `30.25 ms`, Python `360.85 ms` | Blood **`372 KB`** (`188 KB` gz) vs Rust `463 KB` (`257 KB` gz) | `12/12` PASS, `0` fuzz div., **25.02×** (`60µs` vs `1501µs`) |
+
+\*Blood `v0.0.26`'s `std.sys.write_text` performs durable atomic writes (`fsync` + `renameat` + `fsync`), verified via `strace`, whereas Rust/`.NET`/Node/Python use non-durable buffered writes (see per-example READMEs for full `small`/`medium`/`large` tables, `large_ops` disk-flush variance, `x86-64-v3`/overflow-check notes, and `.NET 10` `72.1 MB` / Node `119.1 MB` shared runtime sizes).
+
 ## Examples
 
 | Example | Language | Target | Gate Verification | Legacy Test Suite |
@@ -143,6 +154,8 @@ Measured on the release binary against the included examples:
 | [`examples/go-rate-limiter/`](examples/go-rate-limiter/) | Go | Native C ABI (`cgo` + `verify.spec`) | `3/3` PASS (`verify.spec: proved`) | `go test ./...` |
 | [`examples/spotify-audio-rangeset/`](examples/spotify-audio-rangeset/) | Python (+ Rust `librespot` orig & TS) | Native C ABI (`cdylib` + `ctypes`) | `20/20` PASS (`0` fuzz divergences) | `pytest -q` & `node --experimental-strip-types --test rangeset.test.mjs` |
 | [`examples/powertoys-cmdpal-fuzzy/`](examples/powertoys-cmdpal-fuzzy/) | Python (+ C# PowerToys orig, Rust & TS) | Native C ABI (`cdylib` + `ctypes`) | `20/20` PASS (`0` fuzz divergences) | `pytest -q`, `dotnet run --project csharp_orig -c Release -- --verify` & `node --experimental-strip-types --test fuzzy.test.mjs` |
+| [`examples/spotify-cli-app/`](examples/spotify-cli-app/) | Full CLI: Rust `librespot` orig, Rust parity, Blood ELF, TS & Python | Standalone CLI + Native C ABI core | `11/11` PASS (`0` fuzz divergences) | `pytest -q` (5-variant CLI E2E parity) & `bench_full_system.py` |
+| [`examples/powertoys-cmdpal-cli/`](examples/powertoys-cmdpal-cli/) | Full CLI: C# `.NET 10` (11 verbatim `Text/*.cs`), Rust, Rust parity, Blood ELF, TS & Python | Standalone CLI + Native C ABI core | `12/12` PASS (`0` fuzz divergences) | `pytest -q` (6-binary CLI E2E parity) & `bench_full_system.py` |
 
 ## MCP 2.0 Server
 

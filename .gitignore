@@ -2,6 +2,10 @@ target/
 examples/**/csharp_orig/bin/
 examples/**/csharp_orig/obj/
 examples/**/bench_blood_inproc/bench_inproc
+examples/**/workloads/
+examples/**/blood_cli/spotctl-blood
+examples/**/blood_cli/cmdpal-blood
+*.bench.tmp.*
 __pycache__/
 *.pyc
 .pytest_cache/

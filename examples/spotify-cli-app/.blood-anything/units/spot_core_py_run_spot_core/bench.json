@@ -1,0 +1,21 @@
+{
+  "unit_slug": "spot_core_py_run_spot_core",
+  "target": "native",
+  "samples": 12,
+  "iters": 100,
+  "legacy_p50_us": 654.0,
+  "legacy_p95_us": 740.0,
+  "legacy_p99_us": 740.0,
+  "blood_p50_us": 20.0,
+  "blood_p95_us": 23.0,
+  "blood_p99_us": 23.0,
+  "speedup_p50": 32.7,
+  "legacy_ratio_10x": 10.675801284651426,
+  "blood_ratio_10x": 10.348013160195695,
+  "linearity_ok": true,
+  "peak_rss_kb_legacy": 0,
+  "peak_rss_kb_blood": 0,
+  "wasm_raw_bytes": null,
+  "wasm_gzip_bytes": null,
+  "verdict": "ship (32.70x faster)"
+}

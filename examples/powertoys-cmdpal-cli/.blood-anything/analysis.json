@@ -1,0 +1,2997 @@
+{
+  "schema_version": 1,
+  "project_root": "/home/antigravity/blood-anything/examples/powertoys-cmdpal-cli",
+  "lang": "python",
+  "profiled": false,
+  "profile_command": null,
+  "units": [
+    {
+      "unit_id": "cmdpal.ts::main",
+      "slug": "cmdpal_ts_main",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "main",
+      "start_line": 353,
+      "end_line": 433,
+      "loc": 81,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "BigInt",
+        "BigInt.asUintN",
+        "JSON.parse",
+        "JSON.stringify",
+        "String",
+        "argv.slice",
+        "buildIndex",
+        "console.log",
+        "fnvStr",
+        "fnvU64",
+        "getFlag",
+        "idSet.has",
+        "indexHash",
+        "loadConfig",
+        "loadHist",
+        "loadIndex",
+        "process.argv.slice",
+        "process.stdout.write",
+        "raw.trim",
+        "readSrc",
+        "readSrc(opsP).split",
+        "readline.createInterface",
+        "recordExec",
+        "rest.includes",
+        "rh.toString",
+        "rh.toString(16).padStart",
+        "runSearch",
+        "saveHist",
+        "saveIndex",
+        "stateHash",
+        "t.slice",
+        "t.slice(5).trim",
+        "t.startsWith"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 108.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "main",
+          "start_line": 353,
+          "end_line": 433,
+          "params": [],
+          "return_source_type": "Promise<void>",
+          "return_blood_type": "std.json.Value",
+          "is_async": true,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal_core.py::score_non_contig",
+      "slug": "cmdpal_core_py_score_non_contig",
+      "lang": "python",
+      "file": "cmdpal_core.py",
+      "symbol": "score_non_contig",
+      "start_line": 81,
+      "end_line": 143,
+      "loc": 63,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "classify",
+        "is_upper",
+        "len",
+        "range"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 84.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "score_non_contig",
+          "start_line": 81,
+          "end_line": 143,
+          "params": [
+            {
+              "name": "q_raw",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "q_fold",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "q_eff",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "t_raw",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "t_fold",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "ignore_same_case",
+              "source_type": "bool",
+              "blood_type": "bool"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::scoreNonContig",
+      "slug": "cmdpal_ts_scorenoncontig",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "scoreNonContig",
+      "start_line": 100,
+      "end_line": 156,
+      "loc": 57,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "classify",
+        "isUpper"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 76.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "scoreNonContig",
+          "start_line": 100,
+          "end_line": 156,
+          "params": [
+            {
+              "name": "qRaw",
+              "source_type": "Uint16Array",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "qFold",
+              "source_type": "Uint16Array",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "qEff",
+              "source_type": "number",
+              "blood_type": "f64"
+            },
+            {
+              "name": "tRaw",
+              "source_type": "Uint16Array",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "tFold",
+              "source_type": "Uint16Array",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "ignoreSameCase",
+              "source_type": "boolean",
+              "blood_type": "bool"
+            }
+          ],
+          "return_source_type": "number",
+          "return_blood_type": "f64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal_core.py::score_cmdpal_batch",
+      "slug": "cmdpal_core_py_score_cmdpal_batch",
+      "lang": "python",
+      "file": "cmdpal_core.py",
+      "symbol": "score_cmdpal_batch",
+      "start_line": 163,
+      "end_line": 204,
+      "loc": 42,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "classify",
+        "compute_bloom",
+        "d.get",
+        "enumerate",
+        "fold_char",
+        "hits.append",
+        "hits.sort",
+        "is_all_lower_ascii_or_non_letter",
+        "isinstance",
+        "json.dumps",
+        "json.loads",
+        "len",
+        "ord",
+        "score_cmdpal_pair",
+        "sum"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 42.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "score_cmdpal_batch",
+          "start_line": 163,
+          "end_line": 204,
+          "params": [
+            {
+              "name": "payload_json",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::runSearch",
+      "slug": "cmdpal_ts_runsearch",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "runSearch",
+      "start_line": 309,
+      "end_line": 343,
+      "loc": 35,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Math.min",
+        "canSubseq",
+        "classify",
+        "computeBloom",
+        "encodeFold",
+        "hist.counts.get",
+        "hits.push",
+        "hits.slice",
+        "hits.sort",
+        "isAllLowerAscii",
+        "scoreNonContig"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 35.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "runSearch",
+          "start_line": 309,
+          "end_line": 343,
+          "params": [
+            {
+              "name": "entries",
+              "source_type": "Entry[]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "hist",
+              "source_type": "Hist",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "cfg",
+              "source_type": "Config",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "query",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "[number, number, number, number, Array<{ id: string; base: number; total: number }>]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::run_search",
+      "slug": "cmdpal_py_run_search",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "run_search",
+      "start_line": 213,
+      "end_line": 260,
+      "loc": 48,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "can_match_subseq",
+        "compute_bloom",
+        "counts.get",
+        "fold_char",
+        "hits.append",
+        "hits.sort",
+        "is_all_lower_ascii_or_non_letter",
+        "len",
+        "min",
+        "ord",
+        "score_non_contig"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 32.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "run_search",
+          "start_line": 213,
+          "end_line": 260,
+          "params": [
+            {
+              "name": "entries",
+              "source_type": "list[dict[str, Any]]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "hist",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            },
+            {
+              "name": "cfg",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            },
+            {
+              "name": "query",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "tuple[int, int, int, int, list[dict[str, Any]]]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::buildIndex",
+      "slug": "cmdpal_ts_buildindex",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "buildIndex",
+      "start_line": 216,
+      "end_line": 246,
+      "loc": 31,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Array.isArray",
+        "JSON.parse",
+        "computeBloom",
+        "encodeFold",
+        "entries.push",
+        "idSet.add",
+        "idSet.has",
+        "lines[i].trim",
+        "o.id.trim",
+        "text.split"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 31.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "buildIndex",
+          "start_line": 216,
+          "end_line": 246,
+          "params": [
+            {
+              "name": "text",
+              "source_type": "string",
+              "blood_type": "str"
+            },
+            {
+              "name": "strict",
+              "source_type": "boolean",
+              "blood_type": "bool"
+            }
+          ],
+          "return_source_type": "[Entry[], Set<string>, number, number]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::build_index",
+      "slug": "cmdpal_py_build_index",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "build_index",
+      "start_line": 108,
+      "end_line": 153,
+      "loc": 46,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "cid.strip",
+        "compute_bloom",
+        "entries.append",
+        "enumerate",
+        "fold_str",
+        "id_set.add",
+        "isinstance",
+        "json.loads",
+        "o.get",
+        "raw.strip",
+        "set",
+        "text.splitlines"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 30.666666666666668,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "build_index",
+          "start_line": 108,
+          "end_line": 153,
+          "params": [
+            {
+              "name": "text",
+              "source_type": "str",
+              "blood_type": "str"
+            },
+            {
+              "name": "strict",
+              "source_type": "bool",
+              "blood_type": "bool"
+            }
+          ],
+          "return_source_type": "tuple[list[dict[str, Any]], set[str], int, int]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "gen_workloads.py::gen_dataset",
+      "slug": "gen_workloads_py_gen_dataset",
+      "lang": "python",
+      "file": "gen_workloads.py",
+      "symbol": "gen_dataset",
+      "start_line": 45,
+      "end_line": 71,
+      "loc": 27,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "\"\\n\".join",
+        "(d / \"commands.jsonl\").write_text",
+        "(d / \"config.json\").write_text",
+        "(d / \"ops.jsonl\").write_text",
+        "cat_lines.append",
+        "d.mkdir",
+        "ids.append",
+        "json.dumps",
+        "len",
+        "ops_lines.append",
+        "print",
+        "range"
+      ],
+      "external_imports": [
+        "import json",
+        "from pathlib import Path"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 21.599999999999998,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "gen_dataset",
+          "start_line": 45,
+          "end_line": 71,
+          "params": [
+            {
+              "name": "name",
+              "source_type": "str",
+              "blood_type": "str"
+            },
+            {
+              "name": "n_cmds",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "n_ops",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal_core.py::can_match_subseq",
+      "slug": "cmdpal_core_py_can_match_subseq",
+      "lang": "python",
+      "file": "cmdpal_core.py",
+      "symbol": "can_match_subseq",
+      "start_line": 63,
+      "end_line": 78,
+      "loc": 16,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "classify",
+        "len"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 16.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "can_match_subseq",
+          "start_line": 63,
+          "end_line": 78,
+          "params": [
+            {
+              "name": "qf",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "tf",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "bool",
+          "return_blood_type": "bool",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::loadIndex",
+      "slug": "cmdpal_ts_loadindex",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "loadIndex",
+      "start_line": 259,
+      "end_line": 276,
+      "loc": 18,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "JSON.parse",
+        "Uint16Array.from",
+        "entries.push",
+        "fs.readFileSync",
+        "idSet.add",
+        "parseBloomHex",
+        "r.s_fold.charCodeAt",
+        "r.sub.charCodeAt",
+        "r.t_fold.charCodeAt",
+        "r.title.charCodeAt"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 14.4,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "loadIndex",
+          "start_line": 259,
+          "end_line": 276,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "[Entry[], Set<string>]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::encodeFold",
+      "slug": "cmdpal_ts_encodefold",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "encodeFold",
+      "start_line": 71,
+      "end_line": 83,
+      "loc": 13,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "String.fromCharCode",
+        "foldChar",
+        "s.charCodeAt"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 13.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "encodeFold",
+          "start_line": 71,
+          "end_line": 83,
+          "params": [
+            {
+              "name": "s",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "[Uint16Array, Uint16Array, string]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::computeBloom",
+      "slug": "cmdpal_ts_computebloom",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "computeBloom",
+      "start_line": 48,
+      "end_line": 59,
+      "loc": 12,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Math.imul",
+        "classify"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 12.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "computeBloom",
+          "start_line": 48,
+          "end_line": 59,
+          "params": [
+            {
+              "name": "fold",
+              "source_type": "Uint16Array",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "[number, number]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::load_index",
+      "slug": "cmdpal_py_load_index",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "load_index",
+      "start_line": 168,
+      "end_line": 189,
+      "loc": 22,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Path",
+        "Path(p).read_text",
+        "ValueError",
+        "entries.append",
+        "id_set.add",
+        "int",
+        "isinstance",
+        "json.loads",
+        "obj.get",
+        "ord",
+        "set"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 11.733333333333334,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "load_index",
+          "start_line": 168,
+          "end_line": 189,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "tuple[list[dict[str, Any]], set[str]]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::canSubseq",
+      "slug": "cmdpal_ts_cansubseq",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "canSubseq",
+      "start_line": 85,
+      "end_line": 95,
+      "loc": 11,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "classify"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 11.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "canSubseq",
+          "start_line": 85,
+          "end_line": 95,
+          "params": [
+            {
+              "name": "qf",
+              "source_type": "Uint16Array",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "tf",
+              "source_type": "Uint16Array",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "boolean",
+          "return_blood_type": "bool",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::indexHash",
+      "slug": "cmdpal_ts_indexhash",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "indexHash",
+      "start_line": 171,
+      "end_line": 181,
+      "loc": 11,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "BigInt",
+        "fnvStr",
+        "fnvU64",
+        "h.toString",
+        "h.toString(16).padStart"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 11.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "indexHash",
+          "start_line": 171,
+          "end_line": 181,
+          "params": [
+            {
+              "name": "entries",
+              "source_type": "Entry[]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "string",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal_core.py::compute_bloom",
+      "slug": "cmdpal_core_py_compute_bloom",
+      "lang": "python",
+      "file": "cmdpal_core.py",
+      "symbol": "compute_bloom",
+      "start_line": 50,
+      "end_line": 60,
+      "loc": 11,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "classify"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 11.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "compute_bloom",
+          "start_line": 50,
+          "end_line": 60,
+          "params": [
+            {
+              "name": "folded",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::loadConfig",
+      "slug": "cmdpal_ts_loadconfig",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "loadConfig",
+      "start_line": 194,
+      "end_line": 212,
+      "loc": 19,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Array.isArray",
+        "JSON.parse",
+        "Number.isSafeInteger",
+        "fs.readFileSync"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 10.133333333333335,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "loadConfig",
+          "start_line": 194,
+          "end_line": 212,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "string | null",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "Config",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::stateHash",
+      "slug": "cmdpal_ts_statehash",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "stateHash",
+      "start_line": 183,
+      "end_line": 192,
+      "loc": 10,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Array.from",
+        "Array.from(hist.counts.keys()).sort",
+        "BigInt",
+        "fnvStr",
+        "fnvU64",
+        "h.toString",
+        "h.toString(16).padStart",
+        "hist.counts.get",
+        "hist.counts.keys"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 10.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "stateHash",
+          "start_line": 183,
+          "end_line": 192,
+          "params": [
+            {
+              "name": "hist",
+              "source_type": "Hist",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "string",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal_core.py::score_cmdpal_pair",
+      "slug": "cmdpal_core_py_score_cmdpal_pair",
+      "lang": "python",
+      "file": "cmdpal_core.py",
+      "symbol": "score_cmdpal_pair",
+      "start_line": 146,
+      "end_line": 160,
+      "loc": 15,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "can_match_subseq",
+        "len",
+        "score_non_contig"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 10.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "score_cmdpal_pair",
+          "start_line": 146,
+          "end_line": 160,
+          "params": [
+            {
+              "name": "q_raw",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "q_fold",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "q_bloom",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "q_eff",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "q_ign",
+              "source_type": "bool",
+              "blood_type": "bool"
+            },
+            {
+              "name": "t_raw",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "t_fold",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "t_bloom",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "s_raw",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "s_fold",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "s_bloom",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "tuple[bool, int]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::load_config",
+      "slug": "cmdpal_py_load_config",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "load_config",
+      "start_line": 66,
+      "end_line": 90,
+      "loc": 25,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Path",
+        "Path(p).read_text",
+        "ValueError",
+        "_is_int",
+        "isinstance",
+        "json.loads"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 8.88888888888889,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "load_config",
+          "start_line": 66,
+          "end_line": 90,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "str | None",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "dict[str, Any]",
+          "return_blood_type": "Map<str, std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::saveHist",
+      "slug": "cmdpal_ts_savehist",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "saveHist",
+      "start_line": 289,
+      "end_line": 299,
+      "loc": 11,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Array.from",
+        "Array.from(hist.counts.keys()).sort",
+        "JSON.stringify",
+        "fs.writeFileSync",
+        "hist.counts.get",
+        "hist.counts.keys",
+        "parts.join",
+        "parts.push"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 8.8,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "saveHist",
+          "start_line": 289,
+          "end_line": 299,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "string",
+              "blood_type": "str"
+            },
+            {
+              "name": "hist",
+              "source_type": "Hist",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "void",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::loadHist",
+      "slug": "cmdpal_ts_loadhist",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "loadHist",
+      "start_line": 278,
+      "end_line": 287,
+      "loc": 10,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "JSON.parse",
+        "Object.entries",
+        "fs.existsSync",
+        "fs.readFileSync",
+        "m.set"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 8.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "loadHist",
+          "start_line": 278,
+          "end_line": 287,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "Hist",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::saveIndex",
+      "slug": "cmdpal_ts_saveindex",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "saveIndex",
+      "start_line": 248,
+      "end_line": 257,
+      "loc": 10,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "JSON.stringify",
+        "bloomHex",
+        "fs.writeFileSync",
+        "parts.join",
+        "parts.push"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 8.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "saveIndex",
+          "start_line": 248,
+          "end_line": 257,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "string",
+              "blood_type": "str"
+            },
+            {
+              "name": "entries",
+              "source_type": "Entry[]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "void",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::index_hash",
+      "slug": "cmdpal_py_index_hash",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "index_hash",
+      "start_line": 41,
+      "end_line": 51,
+      "loc": 11,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "fnv_str",
+        "fnv_u64",
+        "len"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 7.333333333333333,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "index_hash",
+          "start_line": 41,
+          "end_line": 51,
+          "params": [
+            {
+              "name": "entries",
+              "source_type": "list[dict[str, Any]]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::getFlag",
+      "slug": "cmdpal_ts_getflag",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "getFlag",
+      "start_line": 345,
+      "end_line": 351,
+      "loc": 7,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 7.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "getFlag",
+          "start_line": 345,
+          "end_line": 351,
+          "params": [
+            {
+              "name": "args",
+              "source_type": "string[]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "name",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "string | null",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::isAllLowerAscii",
+      "slug": "cmdpal_ts_isalllowerascii",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "isAllLowerAscii",
+      "start_line": 40,
+      "end_line": 46,
+      "loc": 7,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "s.charCodeAt"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 7.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "isAllLowerAscii",
+          "start_line": 40,
+          "end_line": 46,
+          "params": [
+            {
+              "name": "s",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "boolean",
+          "return_blood_type": "bool",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::state_hash",
+      "slug": "cmdpal_py_state_hash",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "state_hash",
+      "start_line": 54,
+      "end_line": 63,
+      "loc": 10,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "fnv_str",
+        "fnv_u64",
+        "hist[\"counts\"].keys",
+        "len",
+        "sorted"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 6.666666666666667,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "state_hash",
+          "start_line": 54,
+          "end_line": 63,
+          "params": [
+            {
+              "name": "hist",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::fnvStr",
+      "slug": "cmdpal_ts_fnvstr",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "fnvStr",
+      "start_line": 164,
+      "end_line": 169,
+      "loc": 6,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "BigInt",
+        "enc.encode"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 6.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "fnvStr",
+          "start_line": 164,
+          "end_line": 169,
+          "params": [
+            {
+              "name": "h",
+              "source_type": "bigint",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "s",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "bigint",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::fnvU64",
+      "slug": "cmdpal_ts_fnvu64",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "fnvU64",
+      "start_line": 158,
+      "end_line": 162,
+      "loc": 5,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 5.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "fnvU64",
+          "start_line": 158,
+          "end_line": 162,
+          "params": [
+            {
+              "name": "h",
+              "source_type": "bigint",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "x",
+              "source_type": "bigint",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "bigint",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal_core.py::is_all_lower_ascii_or_non_letter",
+      "slug": "cmdpal_core_py_is_all_lower_ascii_or_non_letter",
+      "lang": "python",
+      "file": "cmdpal_core.py",
+      "symbol": "is_all_lower_ascii_or_non_letter",
+      "start_line": 43,
+      "end_line": 47,
+      "loc": 5,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ord"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 5.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "is_all_lower_ascii_or_non_letter",
+          "start_line": 43,
+          "end_line": 47,
+          "params": [
+            {
+              "name": "s",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "bool",
+          "return_blood_type": "bool",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::get_flag",
+      "slug": "cmdpal_py_get_flag",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "get_flag",
+      "start_line": 263,
+      "end_line": 269,
+      "loc": 7,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "enumerate",
+        "len"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.666666666666667,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "get_flag",
+          "start_line": 263,
+          "end_line": 269,
+          "params": [
+            {
+              "name": "args",
+              "source_type": "list[str]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "name",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "str | None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::recordExec",
+      "slug": "cmdpal_ts_recordexec",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "recordExec",
+      "start_line": 301,
+      "end_line": 307,
+      "loc": 7,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "hist.counts.get",
+        "hist.counts.set"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.666666666666667,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "recordExec",
+          "start_line": 301,
+          "end_line": 307,
+          "params": [
+            {
+              "name": "hist",
+              "source_type": "Hist",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "id",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "number",
+          "return_blood_type": "f64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal_core.py::classify",
+      "slug": "cmdpal_core_py_classify",
+      "lang": "python",
+      "file": "cmdpal_core.py",
+      "symbol": "classify",
+      "start_line": 23,
+      "end_line": 28,
+      "loc": 6,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "classify",
+          "start_line": 23,
+          "end_line": 28,
+          "params": [
+            {
+              "name": "c",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal_core.py::fold_char",
+      "slug": "cmdpal_core_py_fold_char",
+      "lang": "python",
+      "file": "cmdpal_core.py",
+      "symbol": "fold_char",
+      "start_line": 31,
+      "end_line": 36,
+      "loc": 6,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "fold_char",
+          "start_line": 31,
+          "end_line": 36,
+          "params": [
+            {
+              "name": "c",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::save_index",
+      "slug": "cmdpal_py_save_index",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "save_index",
+      "start_line": 156,
+      "end_line": 165,
+      "loc": 10,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Path",
+        "Path(p).write_text",
+        "json.dumps"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 3.5555555555555554,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "save_index",
+          "start_line": 156,
+          "end_line": 165,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "str",
+              "blood_type": "str"
+            },
+            {
+              "name": "entries",
+              "source_type": "list[dict[str, Any]]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::classify",
+      "slug": "cmdpal_ts_classify",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "classify",
+      "start_line": 24,
+      "end_line": 28,
+      "loc": 5,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 3.3333333333333335,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "classify",
+          "start_line": 24,
+          "end_line": 28,
+          "params": [
+            {
+              "name": "c",
+              "source_type": "number",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "number",
+          "return_blood_type": "f64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::foldChar",
+      "slug": "cmdpal_ts_foldchar",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "foldChar",
+      "start_line": 30,
+      "end_line": 34,
+      "loc": 5,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 3.3333333333333335,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "foldChar",
+          "start_line": 30,
+          "end_line": 34,
+          "params": [
+            {
+              "name": "c",
+              "source_type": "number",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "number",
+          "return_blood_type": "f64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::parseBloomHex",
+      "slug": "cmdpal_ts_parsebloomhex",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "parseBloomHex",
+      "start_line": 65,
+      "end_line": 69,
+      "loc": 5,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "parseInt",
+        "s.slice"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 3.3333333333333335,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "parseBloomHex",
+          "start_line": 65,
+          "end_line": 69,
+          "params": [
+            {
+              "name": "s",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "[number, number]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "gen_workloads.py::main",
+      "slug": "gen_workloads_py_main",
+      "lang": "python",
+      "file": "gen_workloads.py",
+      "symbol": "main",
+      "start_line": 74,
+      "end_line": 78,
+      "loc": 5,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "gen_dataset"
+      ],
+      "external_imports": [
+        "import json",
+        "from pathlib import Path"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 3.3333333333333335,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "main",
+          "start_line": 74,
+          "end_line": 78,
+          "params": [],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::fnv_str",
+      "slug": "cmdpal_py_fnv_str",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "fnv_str",
+      "start_line": 35,
+      "end_line": 38,
+      "loc": 4,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "s.encode"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.6666666666666665,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "fnv_str",
+          "start_line": 35,
+          "end_line": 38,
+          "params": [
+            {
+              "name": "h",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "s",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::fnv_u64",
+      "slug": "cmdpal_py_fnv_u64",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "fnv_u64",
+      "start_line": 29,
+      "end_line": 32,
+      "loc": 4,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.6666666666666665,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "fnv_u64",
+          "start_line": 29,
+          "end_line": 32,
+          "params": [
+            {
+              "name": "h",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "x",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::read_source",
+      "slug": "cmdpal_py_read_source",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "read_source",
+      "start_line": 93,
+      "end_line": 99,
+      "loc": 7,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Path",
+        "Path(p).read_text",
+        "ValueError",
+        "sys.stdin.read"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.488888888888889,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "read_source",
+          "start_line": 93,
+          "end_line": 99,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::load_history",
+      "slug": "cmdpal_py_load_history",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "load_history",
+      "start_line": 192,
+      "end_line": 197,
+      "loc": 6,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Path",
+        "int",
+        "json.loads",
+        "obj[\"counts\"].items",
+        "path.exists",
+        "path.read_text"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.1333333333333337,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "load_history",
+          "start_line": 192,
+          "end_line": 197,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "dict[str, Any]",
+          "return_blood_type": "Map<str, std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::bloomHex",
+      "slug": "cmdpal_ts_bloomhex",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "bloomHex",
+      "start_line": 61,
+      "end_line": 63,
+      "loc": 3,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "(hi >>> 0).toString",
+        "(hi >>> 0).toString(16).padStart",
+        "(lo >>> 0).toString",
+        "(lo >>> 0).toString(16).padStart"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "bloomHex",
+          "start_line": 61,
+          "end_line": 63,
+          "params": [
+            {
+              "name": "lo",
+              "source_type": "number",
+              "blood_type": "f64"
+            },
+            {
+              "name": "hi",
+              "source_type": "number",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "string",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::isUpper",
+      "slug": "cmdpal_ts_isupper",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "isUpper",
+      "start_line": 36,
+      "end_line": 38,
+      "loc": 3,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "isUpper",
+          "start_line": 36,
+          "end_line": 38,
+          "params": [
+            {
+              "name": "c",
+              "source_type": "number",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "boolean",
+          "return_blood_type": "bool",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::fold_str",
+      "slug": "cmdpal_py_fold_str",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "fold_str",
+      "start_line": 102,
+      "end_line": 105,
+      "loc": 4,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "\"\".join",
+        "chr",
+        "fold_char",
+        "ord"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 1.7777777777777777,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "fold_str",
+          "start_line": 102,
+          "end_line": 105,
+          "params": [
+            {
+              "name": "s",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "tuple[list[int], list[int], str]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal_core.py::is_upper",
+      "slug": "cmdpal_core_py_is_upper",
+      "lang": "python",
+      "file": "cmdpal_core.py",
+      "symbol": "is_upper",
+      "start_line": 39,
+      "end_line": 40,
+      "loc": 2,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 1.3333333333333333,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "is_upper",
+          "start_line": 39,
+          "end_line": 40,
+          "params": [
+            {
+              "name": "c",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "bool",
+          "return_blood_type": "bool",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::save_history",
+      "slug": "cmdpal_py_save_history",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "save_history",
+      "start_line": 200,
+      "end_line": 202,
+      "loc": 3,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Path",
+        "Path(p).write_text",
+        "hist[\"counts\"].keys",
+        "json.dumps",
+        "sorted"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 1.0666666666666669,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "save_history",
+          "start_line": 200,
+          "end_line": 202,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "str",
+              "blood_type": "str"
+            },
+            {
+              "name": "hist",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.ts::readSrc",
+      "slug": "cmdpal_ts_readsrc",
+      "lang": "typescript",
+      "file": "cmdpal.ts",
+      "symbol": "readSrc",
+      "start_line": 214,
+      "end_line": 214,
+      "loc": 1,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "fs.readFileSync"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 0.5333333333333333,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "readSrc",
+          "start_line": 214,
+          "end_line": 214,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "string",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::main",
+      "slug": "cmdpal_py_main",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "main",
+      "start_line": 272,
+      "end_line": 413,
+      "loc": 142,
+      "suitability": "blocked",
+      "reasons": [
+        "uses dynamic eval/exec"
+      ],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "build_index",
+        "fnv_str",
+        "fnv_u64",
+        "get_flag",
+        "index_hash",
+        "json.dumps",
+        "json.loads",
+        "len",
+        "load_config",
+        "load_history",
+        "load_index",
+        "op_obj.get",
+        "print",
+        "raw.strip",
+        "read_source",
+        "read_source(ops_p).splitlines",
+        "record_exec",
+        "run_search",
+        "save_history",
+        "save_index",
+        "state_hash",
+        "sys.stdout.flush",
+        "sys.stdout.write",
+        "t.startswith",
+        "t[5:].strip"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 0.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "main",
+          "start_line": 272,
+          "end_line": 413,
+          "params": [
+            {
+              "name": "argv",
+              "source_type": "list[str]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "cmdpal.py::record_exec",
+      "slug": "cmdpal_py_record_exec",
+      "lang": "python",
+      "file": "cmdpal.py",
+      "symbol": "record_exec",
+      "start_line": 205,
+      "end_line": 210,
+      "loc": 6,
+      "suitability": "blocked",
+      "reasons": [
+        "uses dynamic eval/exec"
+      ],
+      "detected_effects": [],
+      "internal_callees": [
+        "hist[\"counts\"].get"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from cmdpal_core import (\n    MASK64,\n    SCHEMA_ID,\n    _bad_const,\n    can_match_subseq,\n    compute_bloom,\n    fold_char,\n    score_non_contig,\n    is_all_lower_ascii_or_non_letter,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 0.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "record_exec",
+          "start_line": 205,
+          "end_line": 210,
+          "params": [
+            {
+              "name": "hist",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            },
+            {
+              "name": "cid",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    }
+  ]
+}

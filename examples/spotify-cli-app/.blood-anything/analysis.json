@@ -1,0 +1,3728 @@
+{
+  "schema_version": 1,
+  "project_root": "/home/antigravity/blood-anything/examples/spotify-cli-app",
+  "lang": "python",
+  "profiled": false,
+  "profile_command": null,
+  "units": [
+    {
+      "unit_id": "spotctl.py::main",
+      "slug": "spotctl_py_main",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "main",
+      "start_line": 388,
+      "end_line": 543,
+      "loc": 156,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "agg_stream",
+        "apply_event",
+        "do_next",
+        "do_shuffle",
+        "do_unshuffle",
+        "get_flag",
+        "head_uri",
+        "ingest_text",
+        "json.dumps",
+        "len",
+        "list",
+        "load_config",
+        "load_state",
+        "parse_u64",
+        "print",
+        "range",
+        "raw.strip",
+        "read_source",
+        "read_source(ev_p).splitlines",
+        "save_state",
+        "state_hash",
+        "sys.stdout.flush",
+        "sys.stdout.write",
+        "t.startswith",
+        "t[5:].strip",
+        "t[7:].strip",
+        "t[8:].strip",
+        "unshuffle_order"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 104.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "main",
+          "start_line": 388,
+          "end_line": 543,
+          "params": [
+            {
+              "name": "argv",
+              "source_type": "list[str]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::main",
+      "slug": "spotctl_ts_main",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "main",
+      "start_line": 498,
+      "end_line": 590,
+      "loc": 93,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "JSON.stringify",
+        "Math.floor",
+        "aggStream",
+        "applyEvent",
+        "argv.slice",
+        "console.log",
+        "doNext",
+        "doShuffle",
+        "doUnshuffle",
+        "getFlag",
+        "headUri",
+        "ingestText",
+        "loadConfig",
+        "loadState",
+        "parseU64",
+        "process.argv.slice",
+        "process.stdout.write",
+        "raw.trim",
+        "readSource",
+        "readSource(evP).split",
+        "readline.createInterface",
+        "rest.includes",
+        "saveState",
+        "stateHash",
+        "t.slice",
+        "t.slice(5).trim",
+        "t.slice(7).trim",
+        "t.slice(8).trim",
+        "t.startsWith",
+        "unshuffleCheck"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 93.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "main",
+          "start_line": 498,
+          "end_line": 590,
+          "params": [],
+          "return_source_type": "Promise<void>",
+          "return_blood_type": "std.json.Value",
+          "is_async": true,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spot_core.py::run_spot_core",
+      "slug": "spot_core_py_run_spot_core",
+      "lang": "python",
+      "file": "spot_core.py",
+      "symbol": "run_spot_core",
+      "start_line": 185,
+      "end_line": 249,
+      "loc": 65,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "_is_int",
+        "all",
+        "d.get",
+        "ev.get",
+        "fnv_u64",
+        "isinstance",
+        "json.dumps",
+        "json.loads",
+        "len",
+        "list",
+        "min",
+        "normalize_uri",
+        "range",
+        "rs_add",
+        "rs_minus",
+        "rs_sub",
+        "splitmix_next",
+        "sum"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 86.66666666666667,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "run_spot_core",
+          "start_line": 185,
+          "end_line": 249,
+          "params": [
+            {
+              "name": "payload_json",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::ingestText",
+      "slug": "spotctl_ts_ingesttext",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "ingestText",
+      "start_line": 296,
+      "end_line": 344,
+      "loc": 49,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Array.from",
+        "Array.isArray",
+        "JSON.parse",
+        "Math.floor",
+        "Math.max",
+        "Math.min",
+        "isSafeInt",
+        "lines[i].trim",
+        "obj.artist.trim",
+        "obj.title.trim",
+        "parseUri",
+        "seen.add",
+        "seen.has",
+        "text.split",
+        "tracks.push",
+        "uriFromB16"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 49.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "ingestText",
+          "start_line": 296,
+          "end_line": 344,
+          "params": [
+            {
+              "name": "text",
+              "source_type": "string",
+              "blood_type": "str"
+            },
+            {
+              "name": "cfg",
+              "source_type": "Config",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "strict",
+              "source_type": "boolean",
+              "blood_type": "bool"
+            }
+          ],
+          "return_source_type": "[State, number, number, number, number, number, number]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "gen_workloads.py::gen_dataset",
+      "slug": "gen_workloads_py_gen_dataset",
+      "lang": "python",
+      "file": "gen_workloads.py",
+      "symbol": "gen_dataset",
+      "start_line": 22,
+      "end_line": 89,
+      "loc": 68,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "\"\\n\".join",
+        "(d / \"catalog.jsonl\").write_text",
+        "(d / \"config.json\").write_text",
+        "(d / \"events.jsonl\").write_text",
+        "byte_lens.append",
+        "cat_lines.append",
+        "d.mkdir",
+        "ev_lines.append",
+        "int",
+        "json.dumps",
+        "len",
+        "limbs_to_b62",
+        "make_b16",
+        "max",
+        "min",
+        "print",
+        "range",
+        "splitmix_next",
+        "valid_uris.append"
+      ],
+      "external_imports": [
+        "import json",
+        "from pathlib import Path",
+        "from spot_core import limbs_to_b62, splitmix_next"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 46.62857142857143,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "gen_dataset",
+          "start_line": 22,
+          "end_line": 89,
+          "params": [
+            {
+              "name": "name",
+              "source_type": "str",
+              "blood_type": "str"
+            },
+            {
+              "name": "n_tracks",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "n_events",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "seed",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::ingest_text",
+      "slug": "spotctl_py_ingest_text",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "ingest_text",
+      "start_line": 156,
+      "end_line": 218,
+      "loc": 63,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "_is_int",
+        "artist.strip",
+        "dict",
+        "enumerate",
+        "isinstance",
+        "json.loads",
+        "len",
+        "list",
+        "max",
+        "min",
+        "obj.get",
+        "parse_uri",
+        "range",
+        "raw.strip",
+        "seen.add",
+        "set",
+        "text.splitlines",
+        "title.strip",
+        "tracks.append",
+        "uri_from_b16"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 42.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "ingest_text",
+          "start_line": 156,
+          "end_line": 218,
+          "params": [
+            {
+              "name": "text",
+              "source_type": "str",
+              "blood_type": "str"
+            },
+            {
+              "name": "cfg",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            },
+            {
+              "name": "strict",
+              "source_type": "bool",
+              "blood_type": "bool"
+            }
+          ],
+          "return_source_type": "tuple[dict[str, Any], int, int, int, int, int, int]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::applyEvent",
+      "slug": "spotctl_ts_applyevent",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "applyEvent",
+      "start_line": 408,
+      "end_line": 446,
+      "loc": 39,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Array.isArray",
+        "JSON.parse",
+        "Math.min",
+        "String",
+        "containedFrom",
+        "isSafeInt",
+        "rsAdd",
+        "rsMinus",
+        "rsSub"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 39.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "applyEvent",
+          "start_line": 408,
+          "end_line": 446,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "State",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "line",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "[number, number]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::rsAdd",
+      "slug": "spotctl_ts_rsadd",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "rsAdd",
+      "start_line": 194,
+      "end_line": 217,
+      "loc": 24,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ranges.push",
+        "ranges.splice"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 32.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "rsAdd",
+          "start_line": 194,
+          "end_line": 217,
+          "params": [
+            {
+              "name": "ranges",
+              "source_type": "Array<[number, number]>",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "s",
+              "source_type": "number",
+              "blood_type": "f64"
+            },
+            {
+              "name": "len",
+              "source_type": "number",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "void",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::rsSub",
+      "slug": "spotctl_ts_rssub",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "rsSub",
+      "start_line": 219,
+      "end_line": 242,
+      "loc": 24,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ranges.splice"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 32.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "rsSub",
+          "start_line": 219,
+          "end_line": 242,
+          "params": [
+            {
+              "name": "ranges",
+              "source_type": "Array<[number, number]>",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "s",
+              "source_type": "number",
+              "blood_type": "f64"
+            },
+            {
+              "name": "len",
+              "source_type": "number",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "void",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::stateHash",
+      "slug": "spotctl_ts_statehash",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "stateHash",
+      "start_line": 169,
+      "end_line": 192,
+      "loc": 24,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "BigInt",
+        "BigInt.asUintN",
+        "fnvStr",
+        "fnvU64",
+        "h.toString",
+        "h.toString(16).padStart"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 32.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "stateHash",
+          "start_line": 169,
+          "end_line": 192,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "State",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "string",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spot_core.py::rs_sub",
+      "slug": "spot_core_py_rs_sub",
+      "lang": "python",
+      "file": "spot_core.py",
+      "symbol": "rs_sub",
+      "start_line": 148,
+      "end_line": 169,
+      "loc": 22,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "len",
+        "range",
+        "ranges.insert",
+        "ranges.pop"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 29.333333333333332,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "rs_sub",
+          "start_line": 148,
+          "end_line": 169,
+          "params": [
+            {
+              "name": "ranges",
+              "source_type": "list[list[int]]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "s",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "length",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spot_core.py::rs_add",
+      "slug": "spot_core_py_rs_add",
+      "lang": "python",
+      "file": "spot_core.py",
+      "symbol": "rs_add",
+      "start_line": 125,
+      "end_line": 145,
+      "loc": 21,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "len",
+        "range",
+        "ranges.append",
+        "ranges.insert",
+        "ranges.pop"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 28.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "rs_add",
+          "start_line": 125,
+          "end_line": 145,
+          "params": [
+            {
+              "name": "ranges",
+              "source_type": "list[list[int]]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "s",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "length",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::apply_event",
+      "slug": "spotctl_py_apply_event",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "apply_event",
+      "start_line": 297,
+      "end_line": 334,
+      "loc": 38,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "_is_int",
+        "contained_from",
+        "ev.get",
+        "isinstance",
+        "json.loads",
+        "len",
+        "min",
+        "rs_add",
+        "rs_minus",
+        "rs_sub",
+        "sum"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 25.333333333333332,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "apply_event",
+          "start_line": 297,
+          "end_line": 334,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            },
+            {
+              "name": "line",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "tuple[int, int]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::limbsToB62",
+      "slug": "spotctl_ts_limbstob62",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "limbsToB62",
+      "start_line": 97,
+      "end_line": 115,
+      "loc": 19,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "BigInt",
+        "Number"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 25.333333333333332,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "limbsToB62",
+          "start_line": 97,
+          "end_line": 115,
+          "params": [
+            {
+              "name": "limbs",
+              "source_type": "Uint32Array",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "string",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::state_hash",
+      "slug": "spotctl_py_state_hash",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "state_hash",
+      "start_line": 118,
+      "end_line": 144,
+      "loc": 27,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "fnv_str",
+        "fnv_u64",
+        "len"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 24.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "state_hash",
+          "start_line": 118,
+          "end_line": 144,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spot_core.py::b62_to_limbs",
+      "slug": "spot_core_py_b62_to_limbs",
+      "lang": "python",
+      "file": "spot_core.py",
+      "symbol": "b62_to_limbs",
+      "start_line": 45,
+      "end_line": 60,
+      "loc": 16,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "_b62_val",
+        "len",
+        "ord"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 21.333333333333332,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "b62_to_limbs",
+          "start_line": 45,
+          "end_line": 60,
+          "params": [
+            {
+              "name": "src",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "list[int]",
+          "return_blood_type": "Vec<std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::b62ToLimbs",
+      "slug": "spotctl_ts_b62tolimbs",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "b62ToLimbs",
+      "start_line": 65,
+      "end_line": 80,
+      "loc": 16,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "BigInt",
+        "Number",
+        "b62Val",
+        "src.charCodeAt"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 21.333333333333332,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "b62ToLimbs",
+          "start_line": 65,
+          "end_line": 80,
+          "params": [
+            {
+              "name": "src",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "Uint32Array",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spot_core.py::limbs_to_b62",
+      "slug": "spot_core_py_limbs_to_b62",
+      "lang": "python",
+      "file": "spot_core.py",
+      "symbol": "limbs_to_b62",
+      "start_line": 78,
+      "end_line": 92,
+      "loc": 15,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "\"\".join",
+        "range"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 20.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "limbs_to_b62",
+          "start_line": 78,
+          "end_line": 92,
+          "params": [
+            {
+              "name": "limbs",
+              "source_type": "list[int]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::unshuffleCheck",
+      "slug": "spotctl_ts_unshufflecheck",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "unshuffleCheck",
+      "start_line": 364,
+      "end_line": 382,
+      "loc": 19,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "BigInt",
+        "Number",
+        "curOrder.slice",
+        "indices.push",
+        "splitmixNext"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 19.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "unshuffleCheck",
+          "start_line": 364,
+          "end_line": 382,
+          "params": [
+            {
+              "name": "n",
+              "source_type": "number",
+              "blood_type": "f64"
+            },
+            {
+              "name": "seed",
+              "source_type": "bigint",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "origFirst",
+              "source_type": "number",
+              "blood_type": "f64"
+            },
+            {
+              "name": "curOrder",
+              "source_type": "number[]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "boolean",
+          "return_blood_type": "bool",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::b16ToLimbs",
+      "slug": "spotctl_ts_b16tolimbs",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "b16ToLimbs",
+      "start_line": 82,
+      "end_line": 95,
+      "loc": 14,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "hexVal",
+        "src.charCodeAt"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 18.666666666666668,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "b16ToLimbs",
+          "start_line": 82,
+          "end_line": 95,
+          "params": [
+            {
+              "name": "src",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "Uint32Array",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spot_core.py::b16_to_limbs",
+      "slug": "spot_core_py_b16_to_limbs",
+      "lang": "python",
+      "file": "spot_core.py",
+      "symbol": "b16_to_limbs",
+      "start_line": 63,
+      "end_line": 75,
+      "loc": 13,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "_hex_val",
+        "len",
+        "ord",
+        "range"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 17.333333333333332,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "b16_to_limbs",
+          "start_line": 63,
+          "end_line": 75,
+          "params": [
+            {
+              "name": "src",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "list[int]",
+          "return_blood_type": "Vec<std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::computeShuffle",
+      "slug": "spotctl_ts_computeshuffle",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "computeShuffle",
+      "start_line": 346,
+      "end_line": 362,
+      "loc": 17,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Array.from",
+        "BigInt",
+        "Number",
+        "order.indexOf",
+        "splitmixNext"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 17.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "computeShuffle",
+          "start_line": 346,
+          "end_line": 362,
+          "params": [
+            {
+              "name": "n",
+              "source_type": "number",
+              "blood_type": "f64"
+            },
+            {
+              "name": "seed",
+              "source_type": "bigint",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "anchorIdx",
+              "source_type": "number | null",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "[number[], number]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::loadConfig",
+      "slug": "spotctl_ts_loadconfig",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "loadConfig",
+      "start_line": 259,
+      "end_line": 289,
+      "loc": 31,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Array.isArray",
+        "JSON.parse",
+        "fs.readFileSync",
+        "isSafeInt"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 16.533333333333335,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "loadConfig",
+          "start_line": 259,
+          "end_line": 289,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "string | null",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "Config",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::load_config",
+      "slug": "spotctl_py_load_config",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "load_config",
+      "start_line": 43,
+      "end_line": 80,
+      "loc": 38,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Path",
+        "Path(path).read_text",
+        "ValueError",
+        "_is_int",
+        "default_cfg",
+        "isinstance",
+        "json.loads"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 13.511111111111113,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "load_config",
+          "start_line": 43,
+          "end_line": 80,
+          "params": [
+            {
+              "name": "path",
+              "source_type": "str | None",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "dict[str, Any]",
+          "return_blood_type": "Map<str, std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spot_core.py::normalize_uri",
+      "slug": "spot_core_py_normalize_uri",
+      "lang": "python",
+      "file": "spot_core.py",
+      "symbol": "normalize_uri",
+      "start_line": 95,
+      "end_line": 114,
+      "loc": 20,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "b62_to_limbs",
+        "int",
+        "len",
+        "limbs_to_b62",
+        "parts[5].isdigit",
+        "src.split"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 13.333333333333334,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "normalize_uri",
+          "start_line": 95,
+          "end_line": 114,
+          "params": [
+            {
+              "name": "src",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "tuple[str, bool]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::do_shuffle",
+      "slug": "spotctl_py_do_shuffle",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "do_shuffle",
+      "start_line": 257,
+      "end_line": 276,
+      "loc": 20,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "compute_shuffle",
+        "enumerate",
+        "len"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 13.333333333333334,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "do_shuffle",
+          "start_line": 257,
+          "end_line": 276,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            },
+            {
+              "name": "seed",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "anchor",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::aggStream",
+      "slug": "spotctl_ts_aggstream",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "aggStream",
+      "start_line": 448,
+      "end_line": 457,
+      "loc": 10,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 2,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 13.333333333333334,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "aggStream",
+          "start_line": 448,
+          "end_line": 457,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "State",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "[number, number, number]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::unshuffle_order",
+      "slug": "spotctl_py_unshuffle_order",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "unshuffle_order",
+      "start_line": 237,
+      "end_line": 254,
+      "loc": 18,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "compute_shuffle",
+        "indices.append",
+        "list",
+        "range",
+        "splitmix_next"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 12.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "unshuffle_order",
+          "start_line": 237,
+          "end_line": 254,
+          "params": [
+            {
+              "name": "n",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "seed",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "orig_first",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "list[int]",
+          "return_blood_type": "Vec<std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::parseUri",
+      "slug": "spotctl_ts_parseuri",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "parseUri",
+      "start_line": 117,
+      "end_line": 134,
+      "loc": 18,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "/^\\d+$/.test",
+        "BigInt",
+        "b62ToLimbs",
+        "limbsToB62",
+        "src.split"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 12.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "parseUri",
+          "start_line": 117,
+          "end_line": 134,
+          "params": [
+            {
+              "name": "src",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "[string, string, boolean]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::compute_shuffle",
+      "slug": "spotctl_py_compute_shuffle",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "compute_shuffle",
+      "start_line": 221,
+      "end_line": 234,
+      "loc": 14,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "list",
+        "order.index",
+        "range",
+        "splitmix_next"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 9.333333333333334,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "compute_shuffle",
+          "start_line": 221,
+          "end_line": 234,
+          "params": [
+            {
+              "name": "n",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "seed",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "anchor_idx",
+              "source_type": "int | None",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "tuple[list[int], int]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::getFlag",
+      "slug": "spotctl_ts_getflag",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "getFlag",
+      "start_line": 481,
+      "end_line": 489,
+      "loc": 9,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 9.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "getFlag",
+          "start_line": 481,
+          "end_line": 489,
+          "params": [
+            {
+              "name": "args",
+              "source_type": "string[]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "name",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "string | null",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::parse_uri",
+      "slug": "spotctl_py_parse_uri",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "parse_uri",
+      "start_line": 83,
+      "end_line": 100,
+      "loc": 18,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "b62_to_limbs",
+        "int",
+        "len",
+        "limbs_to_b62",
+        "parts[5].isdigit",
+        "src.split"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 8.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "parse_uri",
+          "start_line": 83,
+          "end_line": 100,
+          "params": [
+            {
+              "name": "src",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "tuple[str, str, bool]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::containedFrom",
+      "slug": "spotctl_ts_containedfrom",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "containedFrom",
+      "start_line": 250,
+      "end_line": 257,
+      "loc": 8,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 8.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "containedFrom",
+          "start_line": 250,
+          "end_line": 257,
+          "params": [
+            {
+              "name": "ranges",
+              "source_type": "Array<[number, number]>",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "v",
+              "source_type": "number",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "number",
+          "return_blood_type": "f64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::fnvStr",
+      "slug": "spotctl_ts_fnvstr",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "fnvStr",
+      "start_line": 160,
+      "end_line": 167,
+      "loc": 8,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "BigInt",
+        "enc.encode"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 8.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "fnvStr",
+          "start_line": 160,
+          "end_line": 167,
+          "params": [
+            {
+              "name": "h",
+              "source_type": "bigint",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "s",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "bigint",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::fnvU64",
+      "slug": "spotctl_ts_fnvu64",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "fnvU64",
+      "start_line": 151,
+      "end_line": 157,
+      "loc": 7,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 7.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "fnvU64",
+          "start_line": 151,
+          "end_line": 157,
+          "params": [
+            {
+              "name": "h",
+              "source_type": "bigint",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "x",
+              "source_type": "bigint",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "bigint",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::doShuffle",
+      "slug": "spotctl_ts_doshuffle",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "doShuffle",
+      "start_line": 384,
+      "end_line": 393,
+      "loc": 10,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "computeShuffle",
+        "st.tracks.findIndex"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 6.666666666666667,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "doShuffle",
+          "start_line": 384,
+          "end_line": 393,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "State",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "seed",
+              "source_type": "bigint",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "anchor",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "void",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spot_core.py::rs_minus",
+      "slug": "spot_core_py_rs_minus",
+      "lang": "python",
+      "file": "spot_core.py",
+      "symbol": "rs_minus",
+      "start_line": 172,
+      "end_line": 176,
+      "loc": 5,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "list",
+        "rs_sub"
+      ],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 5.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "rs_minus",
+          "start_line": 172,
+          "end_line": 176,
+          "params": [
+            {
+              "name": "a",
+              "source_type": "list[list[int]]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "b",
+              "source_type": "list[list[int]]",
+              "blood_type": "Vec<std.json.Value>"
+            }
+          ],
+          "return_source_type": "list[list[int]]",
+          "return_blood_type": "Vec<std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::rsMinus",
+      "slug": "spotctl_ts_rsminus",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "rsMinus",
+      "start_line": 244,
+      "end_line": 248,
+      "loc": 5,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "a.map",
+        "rsSub"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 5.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "rsMinus",
+          "start_line": 244,
+          "end_line": 248,
+          "params": [
+            {
+              "name": "a",
+              "source_type": "Array<[number, number]>",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "b",
+              "source_type": "Array<[number, number]>",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "Array<[number, number]>",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::loadState",
+      "slug": "spotctl_ts_loadstate",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "loadState",
+      "start_line": 467,
+      "end_line": 475,
+      "loc": 9,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "BigInt",
+        "JSON.parse",
+        "fs.readFileSync",
+        "text.match"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.8,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "loadState",
+          "start_line": 467,
+          "end_line": 475,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "State",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::agg_stream",
+      "slug": "spotctl_py_agg_stream",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "agg_stream",
+      "start_line": 337,
+      "end_line": 343,
+      "loc": 7,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "len",
+        "sum"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.666666666666667,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "agg_stream",
+          "start_line": 337,
+          "end_line": 343,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            }
+          ],
+          "return_source_type": "tuple[int, int, int]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::contained_from",
+      "slug": "spotctl_py_contained_from",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "contained_from",
+      "start_line": 147,
+      "end_line": 153,
+      "loc": 7,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.666666666666667,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "contained_from",
+          "start_line": 147,
+          "end_line": 153,
+          "params": [
+            {
+              "name": "ranges",
+              "source_type": "list[list[int]]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "value",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::get_flag",
+      "slug": "spotctl_py_get_flag",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "get_flag",
+      "start_line": 369,
+      "end_line": 375,
+      "loc": 7,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "enumerate",
+        "len"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.666666666666667,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "get_flag",
+          "start_line": 369,
+          "end_line": 375,
+          "params": [
+            {
+              "name": "args",
+              "source_type": "list[str]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "name",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "str | None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::splitmixNext",
+      "slug": "spotctl_ts_splitmixnext",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "splitmixNext",
+      "start_line": 143,
+      "end_line": 149,
+      "loc": 7,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.666666666666667,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "splitmixNext",
+          "start_line": 143,
+          "end_line": 149,
+          "params": [
+            {
+              "name": "state",
+              "source_type": "bigint",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "[bigint, bigint]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spot_core.py::fnv_u64",
+      "slug": "spot_core_py_fnv_u64",
+      "lang": "python",
+      "file": "spot_core.py",
+      "symbol": "fnv_u64",
+      "start_line": 179,
+      "end_line": 182,
+      "loc": 4,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "fnv_u64",
+          "start_line": 179,
+          "end_line": 182,
+          "params": [
+            {
+              "name": "h",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "x",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spot_core.py::splitmix_next",
+      "slug": "spot_core_py_splitmix_next",
+      "lang": "python",
+      "file": "spot_core.py",
+      "symbol": "splitmix_next",
+      "start_line": 117,
+      "end_line": 122,
+      "loc": 6,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import json",
+        "from typing import Any"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "splitmix_next",
+          "start_line": 117,
+          "end_line": 122,
+          "params": [
+            {
+              "name": "state",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "tuple[int, int]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::do_next",
+      "slug": "spotctl_py_do_next",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "do_next",
+      "start_line": 286,
+      "end_line": 294,
+      "loc": 9,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "len",
+        "st[\"hist\"].append"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "do_next",
+          "start_line": 286,
+          "end_line": 294,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            },
+            {
+              "name": "steps",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::b62Val",
+      "slug": "spotctl_ts_b62val",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "b62Val",
+      "start_line": 51,
+      "end_line": 56,
+      "loc": 6,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "b62Val",
+          "start_line": 51,
+          "end_line": 56,
+          "params": [
+            {
+              "name": "c",
+              "source_type": "number",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "number",
+          "return_blood_type": "f64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::doNext",
+      "slug": "spotctl_ts_donext",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "doNext",
+      "start_line": 401,
+      "end_line": 406,
+      "loc": 6,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "BigInt",
+        "Number",
+        "st.hist.push",
+        "st.hist.splice"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "doNext",
+          "start_line": 401,
+          "end_line": 406,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "State",
+              "blood_type": "std.json.Value"
+            },
+            {
+              "name": "steps",
+              "source_type": "bigint",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "void",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::hexVal",
+      "slug": "spotctl_ts_hexval",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "hexVal",
+      "start_line": 58,
+      "end_line": 63,
+      "loc": 6,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "hexVal",
+          "start_line": 58,
+          "end_line": 63,
+          "params": [
+            {
+              "name": "c",
+              "source_type": "number",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "number",
+          "return_blood_type": "f64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::parseU64",
+      "slug": "spotctl_ts_parseu64",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "parseU64",
+      "start_line": 491,
+      "end_line": 496,
+      "loc": 6,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "/^\\d+$/.test",
+        "BigInt"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "parseU64",
+          "start_line": 491,
+          "end_line": 496,
+          "params": [
+            {
+              "name": "s",
+              "source_type": "string",
+              "blood_type": "str"
+            },
+            {
+              "name": "label",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "bigint",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::uriFromB16",
+      "slug": "spotctl_ts_urifromb16",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "uriFromB16",
+      "start_line": 136,
+      "end_line": 141,
+      "loc": 6,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "b16ToLimbs",
+        "limbsToB62"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "uriFromB16",
+          "start_line": 136,
+          "end_line": 141,
+          "params": [
+            {
+              "name": "kind",
+              "source_type": "string",
+              "blood_type": "str"
+            },
+            {
+              "name": "hexId",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "[string, string, boolean]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::saveState",
+      "slug": "spotctl_ts_savestate",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "saveState",
+      "start_line": 459,
+      "end_line": 465,
+      "loc": 7,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "JSON.stringify",
+        "fs.writeFileSync",
+        "st.q.seed.toString"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 3.733333333333334,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "saveState",
+          "start_line": 459,
+          "end_line": 465,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "string",
+              "blood_type": "str"
+            },
+            {
+              "name": "st",
+              "source_type": "State",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "void",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::default_cfg",
+      "slug": "spotctl_py_default_cfg",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "default_cfg",
+      "start_line": 33,
+      "end_line": 40,
+      "loc": 8,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 3.5555555555555554,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "default_cfg",
+          "start_line": 33,
+          "end_line": 40,
+          "params": [],
+          "return_source_type": "dict[str, Any]",
+          "return_blood_type": "Map<str, std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::parse_u64",
+      "slug": "spotctl_py_parse_u64",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "parse_u64",
+      "start_line": 378,
+      "end_line": 385,
+      "loc": 8,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "int"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 3.5555555555555554,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "parse_u64",
+          "start_line": 378,
+          "end_line": 385,
+          "params": [
+            {
+              "name": "s",
+              "source_type": "str",
+              "blood_type": "str"
+            },
+            {
+              "name": "label",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::doUnshuffle",
+      "slug": "spotctl_ts_dounshuffle",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "doUnshuffle",
+      "start_line": 395,
+      "end_line": 399,
+      "loc": 5,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Array.from"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 3.3333333333333335,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "doUnshuffle",
+          "start_line": 395,
+          "end_line": 399,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "State",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "void",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::load_state",
+      "slug": "spotctl_py_load_state",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "load_state",
+      "start_line": 353,
+      "end_line": 361,
+      "loc": 9,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Path",
+        "Path(path).read_text",
+        "ValueError",
+        "isinstance",
+        "json.loads"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 3.2,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "load_state",
+          "start_line": 353,
+          "end_line": 361,
+          "params": [
+            {
+              "name": "path",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "dict[str, Any]",
+          "return_blood_type": "Map<str, std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::fnv_str",
+      "slug": "spotctl_py_fnv_str",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "fnv_str",
+      "start_line": 27,
+      "end_line": 30,
+      "loc": 4,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "s.encode"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.6666666666666665,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "fnv_str",
+          "start_line": 27,
+          "end_line": 30,
+          "params": [
+            {
+              "name": "h",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "s",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::read_source",
+      "slug": "spotctl_py_read_source",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "read_source",
+      "start_line": 109,
+      "end_line": 115,
+      "loc": 7,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Path",
+        "Path(path).read_text",
+        "ValueError",
+        "sys.stdin.read"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.488888888888889,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "read_source",
+          "start_line": 109,
+          "end_line": 115,
+          "params": [
+            {
+              "name": "path",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "gen_workloads.py::main",
+      "slug": "gen_workloads_py_main",
+      "lang": "python",
+      "file": "gen_workloads.py",
+      "symbol": "main",
+      "start_line": 92,
+      "end_line": 95,
+      "loc": 4,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "gen_dataset"
+      ],
+      "external_imports": [
+        "import json",
+        "from pathlib import Path",
+        "from spot_core import limbs_to_b62, splitmix_next"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.2857142857142856,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "main",
+          "start_line": 92,
+          "end_line": 95,
+          "params": [],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "gen_workloads.py::make_b16",
+      "slug": "gen_workloads_py_make_b16",
+      "lang": "python",
+      "file": "gen_workloads.py",
+      "symbol": "make_b16",
+      "start_line": 16,
+      "end_line": 19,
+      "loc": 4,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "splitmix_next"
+      ],
+      "external_imports": [
+        "import json",
+        "from pathlib import Path",
+        "from spot_core import limbs_to_b62, splitmix_next"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.2857142857142856,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "make_b16",
+          "start_line": 16,
+          "end_line": 19,
+          "params": [
+            {
+              "name": "rng",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "tuple[int, str]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::do_unshuffle",
+      "slug": "spotctl_py_do_unshuffle",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "do_unshuffle",
+      "start_line": 279,
+      "end_line": 283,
+      "loc": 5,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "len",
+        "list",
+        "range"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.2222222222222223,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "do_unshuffle",
+          "start_line": 279,
+          "end_line": 283,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::readSource",
+      "slug": "spotctl_ts_readsource",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "readSource",
+      "start_line": 291,
+      "end_line": 294,
+      "loc": 4,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "fs.readFileSync"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.1333333333333333,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "readSource",
+          "start_line": 291,
+          "end_line": 294,
+          "params": [
+            {
+              "name": "p",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "string",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::headUri",
+      "slug": "spotctl_ts_headuri",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "headUri",
+      "start_line": 477,
+      "end_line": 479,
+      "loc": 3,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "headUri",
+          "start_line": 477,
+          "end_line": 479,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "State",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "string",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.ts::isSafeInt",
+      "slug": "spotctl_ts_issafeint",
+      "lang": "typescript",
+      "file": "spotctl.ts",
+      "symbol": "isSafeInt",
+      "start_line": 47,
+      "end_line": 49,
+      "loc": 3,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Number.isSafeInteger"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";",
+        "import readline from \"node:readline\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "isSafeInt",
+          "start_line": 47,
+          "end_line": 49,
+          "params": [
+            {
+              "name": "v",
+              "source_type": "unknown",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "v is number",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::save_state",
+      "slug": "spotctl_py_save_state",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "save_state",
+      "start_line": 346,
+      "end_line": 350,
+      "loc": 5,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Path",
+        "Path(path).write_text",
+        "ValueError",
+        "json.dumps"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 1.7777777777777777,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "save_state",
+          "start_line": 346,
+          "end_line": 350,
+          "params": [
+            {
+              "name": "path",
+              "source_type": "str",
+              "blood_type": "str"
+            },
+            {
+              "name": "st",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::uri_from_b16",
+      "slug": "spotctl_py_uri_from_b16",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "uri_from_b16",
+      "start_line": 103,
+      "end_line": 106,
+      "loc": 4,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "b16_to_limbs",
+        "limbs_to_b62"
+      ],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 1.7777777777777777,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "uri_from_b16",
+          "start_line": 103,
+          "end_line": 106,
+          "params": [
+            {
+              "name": "kind",
+              "source_type": "str",
+              "blood_type": "str"
+            },
+            {
+              "name": "hex_id",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "tuple[str, str, bool]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "spotctl.py::head_uri",
+      "slug": "spotctl_py_head_uri",
+      "lang": "python",
+      "file": "spotctl.py",
+      "symbol": "head_uri",
+      "start_line": 364,
+      "end_line": 366,
+      "loc": 3,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [],
+      "external_imports": [
+        "import json",
+        "import sys",
+        "from pathlib import Path",
+        "from typing import Any",
+        "from spot_core import (\n    MASK64,\n    _bad_const,\n    _is_int,\n    b16_to_limbs,\n    b62_to_limbs,\n    fnv_u64,\n    limbs_to_b62,\n    rs_add,\n    rs_minus,\n    rs_sub,\n    splitmix_next,\n)"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 1.3333333333333333,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "head_uri",
+          "start_line": 364,
+          "end_line": 366,
+          "params": [
+            {
+              "name": "st",
+              "source_type": "dict[str, Any]",
+              "blood_type": "Map<str, std.json.Value>"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    }
+  ]
+}

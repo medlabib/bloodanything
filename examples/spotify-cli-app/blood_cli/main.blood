@@ -1,0 +1,917 @@
+// Full offline Spotify CLI (`spotctl-blood`) in Blood v0.0.26.
+// Mirrors librespot `range_set.rs`, `shuffle_vec.rs`, `spotify_id.rs`, and `spotify_uri.rs`.
+namespace spotctl_blood;
+
+struct CliErr { msg: str }
+fn err(s: str) -> CliErr { CliErr { msg: s.clone() } }
+
+struct Config {
+    bitrate_kbps: u64
+    chunk_bytes: u64
+    read_ahead_sec: u64
+    dedup_tracks: bool
+    only_playable: bool
+}
+
+fn default_cfg() -> Config {
+    Config { bitrate_kbps: 320u64, chunk_bytes: 65536u64, read_ahead_sec: 5u64, dedup_tracks: true, only_playable: true }
+}
+
+struct Range { start: u64, length: u64 }
+struct RangeSet { ranges: Vec<Range> }
+
+fn rs_new() -> RangeSet { RangeSet { ranges: Vec.new<Range>() } }
+
+fn rs_clone(rs: RangeSet) -> RangeSet {
+    let out = Vec.with_capacity<Range>(rs.ranges.len())
+    for i: u64 in 0..rs.ranges.len() { out.push(Range { start: rs.ranges[i].start, length: rs.ranges[i].length }) }
+    RangeSet { ranges: out }
+}
+
+fn rs_insert_at(mut rs: RangeSet, idx: u64, start: u64, length: u64) {
+    let j = rs.ranges.len()
+    rs.ranges.push(Range { start: 0u64, length: 0u64 })
+    while j > idx {
+        rs.ranges[j] = Range { start: rs.ranges[j - 1u64].start, length: rs.ranges[j - 1u64].length }
+        j -= 1u64
+    }
+    rs.ranges[idx] = Range { start, length }
+}
+
+fn rs_remove_at(mut rs: RangeSet, idx: u64) -> Range {
+    let rem = Range { start: rs.ranges[idx].start, length: rs.ranges[idx].length }
+    let n = rs.ranges.len()
+    let j = idx
+    while j + 1u64 < n {
+        rs.ranges[j] = Range { start: rs.ranges[j + 1u64].start, length: rs.ranges[j + 1u64].length }
+        j += 1u64
+    }
+    let _ = try rs.ranges.pop()
+    rem
+}
+
+fn rs_total_len(rs: RangeSet) -> u64 {
+    let total: u64 = 0u64
+    for i: u64 in 0..rs.ranges.len() { total += rs.ranges[i].length }
+    total
+}
+
+fn rs_contained_from(rs: RangeSet, value: u64) -> u64 {
+    for i: u64 in 0..rs.ranges.len() {
+        let s = rs.ranges[i].start
+        let e = s + rs.ranges[i].length
+        if value < s { return 0u64 }
+        if s <= value && value < e { return e - value }
+    }
+    0u64
+}
+
+fn rs_add(mut rs: RangeSet, start: u64, length: u64) {
+    if length == 0u64 { return }
+    let end = start + length
+    let count = rs.ranges.len()
+    for i: u64 in 0..count {
+        let cs = rs.ranges[i].start
+        let ce = cs + rs.ranges[i].length
+        if end < cs { rs_insert_at(mut rs, i, start, length); return }
+        if start <= ce && cs <= end {
+            let ns = start; let ne = end
+            while i < rs.ranges.len() && rs.ranges[i].start <= ne {
+                let c = rs_remove_at(mut rs, i)
+                let ce2 = c.start + c.length
+                if c.start < ns { ns = c.start }
+                if ce2 > ne { ne = ce2 }
+            }
+            rs_insert_at(mut rs, i, ns, ne - ns)
+            return
+        }
+    }
+    rs.ranges.push(Range { start, length })
+}
+
+fn rs_add_set(mut rs: RangeSet, other: RangeSet) {
+    for i: u64 in 0..other.ranges.len() { rs_add(mut rs, other.ranges[i].start, other.ranges[i].length) }
+}
+
+fn rs_sub(mut rs: RangeSet, start: u64, length: u64) {
+    if length == 0u64 { return }
+    let end = start + length
+    let init_len = rs.ranges.len()
+    for i: u64 in 0..init_len {
+        let cs = rs.ranges[i].start
+        let ce = cs + rs.ranges[i].length
+        if end <= cs { return }
+        if start <= cs && cs < end {
+            while i < rs.ranges.len() && rs.ranges[i].start + rs.ranges[i].length <= end { let _ = rs_remove_at(mut rs, i) }
+            if i < rs.ranges.len() && rs.ranges[i].start < end {
+                rs.ranges[i].length -= end - rs.ranges[i].start
+                rs.ranges[i].start = end
+            }
+            return
+        }
+        if end < ce {
+            let left_len = start - cs
+            rs.ranges[i] = Range { start: end, length: ce - end }
+            rs_insert_at(mut rs, i, cs, left_len)
+            return
+        }
+        if start < ce { rs.ranges[i].length = start - cs }
+    }
+}
+
+fn rs_minus(rs: RangeSet, other: RangeSet) -> RangeSet {
+    let out = rs_clone(rs)
+    for i: u64 in 0..other.ranges.len() { rs_sub(mut out, other.ranges[i].start, other.ranges[i].length) }
+    out
+}
+
+struct Track {
+    uri: str
+    title: str
+    artist: str
+    ms: u64
+    bytes: u64
+    ra: u64
+    play: bool
+    dl: RangeSet
+    req: RangeSet
+    pos: u64
+}
+
+struct State {
+    cfg: Config
+    tracks: Vec<Track>
+    order: Vec<u64>
+    orig_first: i64
+    shuffled: bool
+    seed: u64
+    anchor: str
+    cursor: u64
+    hist: Vec<str>
+}
+
+fn b62_digit(idx: u64) -> u8 {
+    if idx < 10u64 { (48u64 + idx).to_u8() }
+    else if idx < 36u64 { (97u64 + idx - 10u64).to_u8() }
+    else { (65u64 + idx - 36u64).to_u8() }
+}
+
+fn b62_val(b: u8) -> i64 {
+    if b >= 48u8 && b <= 57u8 { (b - 48u8).to_i64() }
+    else if b >= 97u8 && b <= 122u8 { (b - 97u8 + 10u8).to_i64() }
+    else if b >= 65u8 && b <= 90u8 { (b - 65u8 + 36u8).to_i64() }
+    else { -1i64 }
+}
+
+fn hex_val(b: u8) -> i64 {
+    if b >= 48u8 && b <= 57u8 { (b - 48u8).to_i64() }
+    else if b >= 97u8 && b <= 102u8 { (b - 97u8 + 10u8).to_i64() }
+    else if b >= 65u8 && b <= 70u8 { (b - 65u8 + 10u8).to_i64() }
+    else { -1i64 }
+}
+
+fn b62_to_limbs(src: str) -> Vec<u32> fails { CliErr } {
+    if src.len() != 22u64 { fail err("invalid base62 id") }
+    let w = Vec.filled<u32>(4u64, 0u32)
+    let sb: [u8] = src
+    for i: u64 in 0..22u64 {
+        let pv = b62_val(sb[i])
+        if pv < 0i64 { fail err("invalid base62 id") }
+        let carry: u64 = pv.to_u64()
+        let k: u64 = 4u64
+        while k > 0u64 {
+            k -= 1u64
+            carry += w[k].to_u64() * 62u64
+            w[k] = (carry & 0xffffffffu64).to_u32()
+            carry = carry >> 32u64
+        }
+        if carry != 0u64 { fail err("base62 overflow") }
+    }
+    w
+}
+
+fn b16_to_limbs(src: str) -> Vec<u32> fails { CliErr } {
+    if src.len() != 32u64 { fail err("invalid base16 id") }
+    let w = Vec.filled<u32>(4u64, 0u32)
+    let sb: [u8] = src
+    for i: u64 in 0..4u64 {
+        let v: u32 = 0u32
+        for j: u64 in 0..8u64 {
+            let dv = hex_val(sb[i * 8u64 + j])
+            if dv < 0i64 { fail err("invalid base16 id") }
+            v = (v << 4u32) | dv.to_u32()
+        }
+        w[i] = v
+    }
+    w
+}
+
+fn limbs_to_b62(limbs: Vec<u32>) -> str {
+    let dst = Vec.filled<u8>(22u64, 0u8)
+    let len: u64 = 0u64
+    for li: u64 in 0..4u64 {
+        let carry = limbs[li].to_u64()
+        for j: u64 in 0..len {
+            carry += dst[j].to_u64() << 32u64
+            dst[j] = (carry % 62u64).to_u8()
+            carry = carry / 62u64
+        }
+        while carry > 0u64 {
+            if len < 22u64 { dst[len] = (carry % 62u64).to_u8(); len += 1u64 }
+            carry = carry / 62u64
+        }
+    }
+    let out = std.bytes.Bytes.with_capacity(22u64)
+    let idx: u64 = 22u64
+    while idx > 0u64 {
+        idx -= 1u64
+        out.push_byte(b62_digit(dst[idx].to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+struct ParsedUri { canon: str, playable: bool }
+
+fn is_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    let b: [u8] = s
+    for i: u64 in 0..b.len() { if b[i] < 48u8 || b[i] > 57u8 { return false } }
+    true
+}
+
+fn parse_uri(src: str) -> ParsedUri fails { CliErr } {
+    let parts = src.split(":")
+    if parts.len() < 3u64 || parts[0] != "spotify" { fail err("invalid spotify uri") }
+    if parts[1] == "user" {
+        if parts.len() < 5u64 || parts[2].is_empty() || parts[3] != "playlist" { fail err("invalid user playlist uri") }
+        let b62 = limbs_to_b62(b62_to_limbs(parts[4])?)
+        let user = parts[2]
+        return ParsedUri { canon: "spotify:user:$user:playlist:$b62", playable: false }
+    }
+    let k = parts[1]
+    if k == "track" || k == "album" || k == "artist" || k == "episode" || k == "show" || k == "playlist" {
+        if parts.len() != 3u64 { fail err("invalid spotify uri") }
+        let b62 = limbs_to_b62(b62_to_limbs(parts[2])?)
+        return ParsedUri { canon: "spotify:$k:$b62", playable: k == "track" || k == "episode" }
+    }
+    if k == "local" {
+        if parts.len() != 6u64 || !is_digits(parts[5]) { fail err("invalid local uri") }
+        let secs = try { std.num.parse_u64(parts[5])? } catch { _ => fail err("invalid local duration") }
+        let p2 = parts[2]; let p3 = parts[3]; let p4 = parts[4]
+        return ParsedUri { canon: "spotify:local:$p2:$p3:$p4:$secs", playable: true }
+    }
+    fail err("unknown spotify uri kind")
+}
+
+fn uri_from_b16(kind: str, hex_id: str) -> ParsedUri fails { CliErr } {
+    if kind != "track" && kind != "album" && kind != "artist" && kind != "episode" && kind != "show" && kind != "playlist" {
+        fail err("unknown spotify uri kind")
+    }
+    let b62 = limbs_to_b62(b16_to_limbs(hex_id)?)
+    ParsedUri { canon: "spotify:$kind:$b62", playable: kind == "track" || kind == "episode" }
+}
+
+@overflow(wrap)
+fn splitmix_step(state: u64) -> u64 { state + 0x9e3779b97f4a7c15u64 }
+
+@overflow(wrap)
+fn splitmix_mix(state: u64) -> u64 {
+    let z = state
+    z = (z ^ (z >> 30u64)) * 0xbf58476d1ce4e5b9u64
+    z = (z ^ (z >> 27u64)) * 0x94d049bb133111ebu64
+    z ^ (z >> 31u64)
+}
+
+@overflow(wrap)
+fn fnv_u64(h: u64, x: u64) -> u64 {
+    let acc = h
+    let shift: u64 = 0u64
+    while shift < 64u64 {
+        acc = (acc ^ ((x >> shift) & 0xffu64)) * 0x100000001b3u64
+        shift += 8u64
+    }
+    acc
+}
+
+@overflow(wrap)
+fn fnv_str(h: u64, s: str) -> u64 {
+    let acc = h
+    let b: [u8] = s
+    for i: u64 in 0..b.len() { acc = (acc ^ b[i].to_u64()) * 0x100000001b3u64 }
+    (acc ^ 0xffu64) * 0x100000001b3u64
+}
+
+@overflow(wrap)
+fn i64_plus1_u64(x: i64) -> u64 { (x + 1i64).to_u64() }
+
+fn push_hex16(mut out: std.bytes.Bytes, x: u64) {
+    let shift: u64 = 64u64
+    while shift > 0u64 {
+        shift -= 4u64
+        let nib = ((x >> shift) & 0xfu64).to_u8()
+        out.push_byte(if nib < 10u8 { 48u8 + nib } else { 87u8 + nib })
+    }
+}
+
+fn state_hash(st: State) -> str {
+    let h: u64 = 0xcbf29ce484222325u64
+    h = fnv_u64(h, st.tracks.len())
+    for i: u64 in 0..st.tracks.len() {
+        h = fnv_str(h, st.tracks[i].uri)
+        h = fnv_u64(h, st.tracks[i].bytes)
+        h = fnv_u64(h, st.tracks[i].ra)
+        h = fnv_u64(h, st.tracks[i].pos)
+        h = fnv_u64(h, st.tracks[i].dl.ranges.len())
+        for j: u64 in 0..st.tracks[i].dl.ranges.len() {
+            h = fnv_u64(fnv_u64(h, st.tracks[i].dl.ranges[j].start), st.tracks[i].dl.ranges[j].length)
+        }
+        h = fnv_u64(h, st.tracks[i].req.ranges.len())
+        for j: u64 in 0..st.tracks[i].req.ranges.len() {
+            h = fnv_u64(fnv_u64(h, st.tracks[i].req.ranges[j].start), st.tracks[i].req.ranges[j].length)
+        }
+    }
+    h = fnv_u64(h, if st.shuffled { 1u64 } else { 0u64 })
+    h = fnv_u64(h, st.seed)
+    h = fnv_u64(h, st.cursor)
+    h = fnv_u64(h, i64_plus1_u64(st.orig_first))
+    h = fnv_u64(h, st.order.len())
+    for i: u64 in 0..st.order.len() { h = fnv_u64(h, st.order[i]) }
+    h = fnv_u64(h, st.hist.len())
+    for i: u64 in 0..st.hist.len() { h = fnv_str(h, st.hist[i]) }
+    let b = std.bytes.Bytes.with_capacity(16u64)
+    push_hex16(mut b, h)
+    b.to_str() ?? "0000000000000000"
+}
+
+fn push_quoted(mut b: std.bytes.Bytes, s: str) {
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+}
+
+fn load_config(path_opt: Option<str>) -> Config needs { std.sys.Fs } fails { CliErr } {
+    let cfg = default_cfg()
+    let p = if path_opt is .Some(s) { s } else { return cfg }
+    let text = try { std.sys.Fs.read_text(p)? } catch { _ => fail err("failed to read config $p") }
+    let v = try { std.json.Value.parse(text)? } catch { _ => fail err("invalid config JSON") }
+    if !v.is_object() { fail err("config must be a JSON object") }
+    if v.get_view("bitrate_kbps") is .Some(x) {
+        if x.as_u64() is .Some(n) { if n < 32u64 || n > 1000u64 { fail err("invalid bitrate_kbps") }; cfg.bitrate_kbps = n } else { fail err("invalid bitrate_kbps") }
+    }
+    if v.get_view("chunk_bytes") is .Some(x) {
+        if x.as_u64() is .Some(n) { if n < 1024u64 || n > 1048576u64 { fail err("invalid chunk_bytes") }; cfg.chunk_bytes = n } else { fail err("invalid chunk_bytes") }
+    }
+    if v.get_view("read_ahead_sec") is .Some(x) {
+        if x.as_u64() is .Some(n) { if n < 1u64 || n > 60u64 { fail err("invalid read_ahead_sec") }; cfg.read_ahead_sec = n } else { fail err("invalid read_ahead_sec") }
+    }
+    if v.get_view("dedup_tracks") is .Some(x) {
+        if x.as_bool() is .Some(bv) { cfg.dedup_tracks = bv } else { fail err("invalid dedup_tracks") }
+    }
+    if v.get_view("only_playable") is .Some(x) {
+        if x.as_bool() is .Some(bv) { cfg.only_playable = bv } else { fail err("invalid only_playable") }
+    }
+    cfg
+}
+
+fn read_source(p: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { CliErr } {
+    if p == "-" {
+        let bytes = try { std.sys.Stdio.read_all_bytes(std.u64.MAX)? } catch { _ => fail err("stdin read failed") }
+        return try { bytes.to_str()? } catch { _ => fail err("invalid utf8 on stdin") }
+    }
+    try { std.sys.Fs.read_text(p)? } catch { _ => fail err("failed to read $p") }
+}
+
+struct IngestOut { st: State, accepted: u64, rejected: u64, deduped: u64, playable: u64, total_ms: u64, total_bytes: u64 }
+
+fn parse_cat_line(line: str) -> (ParsedUri, str, str, u64) fails { CliErr } {
+    let v = try { std.json.Value.parse(line)? } catch { _ => fail err("invalid catalog JSON") }
+    if !v.is_object() { fail err("catalog line must be object") }
+    let pu = if v.get_view("uri") is .Some(uv) {
+        let s = if uv.as_str() is .Some(x) { x } else { fail err("invalid uri") }
+        parse_uri(s)?
+    } else if v.get_view("id") is .Some(iv) {
+        let id = if iv.as_str() is .Some(x) { x } else { fail err("invalid id") }
+        let kind = if v.get_view("kind") is .Some(kv) { if kv.as_str() is .Some(x) { x } else { fail err("invalid kind") } } else { "track" }
+        uri_from_b16(kind, id)?
+    } else { fail err("missing uri or id") }
+    let title = if v.get_view("title") is .Some(tv) { if tv.as_str() is .Some(x) { x.trim().clone() } else { fail err("invalid title") } } else { fail err("invalid title") }
+    let artist = if v.get_view("artist") is .Some(av) { if av.as_str() is .Some(x) { x.trim().clone() } else { fail err("invalid artist") } } else { fail err("invalid artist") }
+    let ms = if v.get_view("duration_ms") is .Some(mv) { if mv.as_u64() is .Some(n) { if n >= 1u64 && n <= 86400000u64 { n } else { fail err("invalid duration_ms") } } else { fail err("invalid duration_ms") } } else { fail err("invalid duration_ms") }
+    (pu, title, artist, ms)
+}
+
+fn ingest_text(text: str, cfg: Config, strict: bool) -> IngestOut fails { CliErr } {
+    let tracks = Vec.new<Track>()
+    let seen = Set.new<str>()
+    let accepted: u64 = 0u64; let rejected: u64 = 0u64; let deduped: u64 = 0u64
+    let playable: u64 = 0u64; let total_ms: u64 = 0u64; let total_bytes: u64 = 0u64
+    let lines = text.lines()
+    for li: u64 in 0..lines.len() {
+        let line = lines[li].trim()
+        if line.is_empty() { continue }
+        let r = try parse_cat_line(line)
+        match r {
+            .Ok((pu, title, artist, ms)) => {
+                if cfg.only_playable && !pu.playable { continue }
+                if cfg.dedup_tracks {
+                    if seen.contains(pu.canon) { deduped += 1u64; continue }
+                    let _ = seen.insert(pu.canon.clone())
+                }
+                let raw_b = (ms * cfg.bitrate_kbps) / 8u64
+                let bytes = if raw_b > 0u64 { raw_b } else { 1u64 }
+                let ra_cap = (cfg.read_ahead_sec * cfg.bitrate_kbps * 1000u64) / 8u64
+                let ra = if bytes < ra_cap { bytes } else { ra_cap }
+                total_ms += ms; total_bytes += bytes
+                if pu.playable { playable += 1u64 }
+                accepted += 1u64
+                tracks.push(Track { uri: pu.canon, title, artist, ms, bytes, ra, play: pu.playable, dl: rs_new(), req: rs_new(), pos: 0u64 })
+            },
+            .Err(e) => {
+                if strict { fail err("line ${li + 1u64}: ${e.msg}") }
+                rejected += 1u64
+            },
+        }
+    }
+    let order = Vec.with_capacity<u64>(tracks.len())
+    for i: u64 in 0..tracks.len() { order.push(i) }
+    let cfg_copy = Config {
+        bitrate_kbps: cfg.bitrate_kbps,
+        chunk_bytes: cfg.chunk_bytes,
+        read_ahead_sec: cfg.read_ahead_sec,
+        dedup_tracks: cfg.dedup_tracks,
+        only_playable: cfg.only_playable,
+    }
+    let st = State { cfg: cfg_copy, tracks, order, orig_first: -1i64, shuffled: false, seed: 0u64, anchor: "", cursor: 0u64, hist: Vec.new<str>() }
+    IngestOut { st, accepted, rejected, deduped, playable, total_ms, total_bytes }
+}
+
+fn do_shuffle(mut st: State, seed: u64, anchor: str) fails { CliErr } {
+    let n = st.tracks.len()
+    let has_anchor = !anchor.is_empty()
+    let ai: u64 = 0u64
+    if has_anchor {
+        let found = false
+        for i: u64 in 0..n { if st.tracks[i].uri == anchor { ai = i; found = true; break } }
+        if !found { fail err("anchor URI not found: $anchor") }
+    }
+    let order = Vec.with_capacity<u64>(n)
+    for i: u64 in 0..n { order.push(i) }
+    let orig_first: i64 = -1i64
+    if n > 1u64 {
+        let rng = seed
+        let i = n - 1u64
+        while i > 0u64 {
+            rng = splitmix_step(rng)
+            let r = splitmix_mix(rng)
+            let j = r % (i + 1u64)
+            order.swap(i, j)
+            i -= 1u64
+        }
+        if has_anchor {
+            for p: u64 in 0..n { if order[p] == ai { orig_first = p.to_i64(); break } }
+            order.swap(0u64, orig_first.to_u64())
+        }
+    }
+    st.order = order
+    st.orig_first = orig_first
+    st.shuffled = n > 1u64
+    st.seed = seed
+    st.anchor = anchor.clone()
+    st.cursor = 0u64
+}
+
+fn check_unshuffle(n: u64, seed: u64, orig_first: i64, cur_order: Vec<u64>) -> bool {
+    if n <= 1u64 { return true }
+    let indices = Vec.with_capacity<u64>(n - 1u64)
+    let rng = seed
+    let i = n - 1u64
+    while i > 0u64 {
+        rng = splitmix_step(rng)
+        indices.push(splitmix_mix(rng) % (i + 1u64))
+        i -= 1u64
+    }
+    let cur = Vec.with_capacity<u64>(n)
+    for k: u64 in 0..n { cur.push(cur_order[k]) }
+    if orig_first >= 0i64 { cur.swap(0u64, orig_first.to_u64()) }
+    for k: u64 in 1..n {
+        let idx = indices[n - k - 1u64]
+        cur.swap(idx, k)
+    }
+    for k: u64 in 0..n { if cur[k] != k { return false } }
+    true
+}
+
+fn do_unshuffle(mut st: State) {
+    if st.shuffled {
+        let n = st.tracks.len()
+        let order = Vec.with_capacity<u64>(n)
+        for i: u64 in 0..n { order.push(i) }
+        st.order = order
+        st.orig_first = -1i64
+        st.shuffled = false
+        st.seed = 0u64
+        st.anchor = ""
+        st.cursor = 0u64
+    }
+}
+
+fn do_next(mut st: State, steps: u64) {
+    if st.order.is_empty() { return }
+    st.cursor = (st.cursor + steps) % st.order.len()
+    let uri = st.tracks[st.order[st.cursor]].uri.clone()
+    st.hist.push(uri)
+    if st.hist.len() > 64u64 {
+        let kept = Vec.with_capacity<str>(64u64)
+        let start = st.hist.len() - 64u64
+        for i: u64 in start..st.hist.len() { kept.push(st.hist[i].clone()) }
+        st.hist = kept
+    }
+}
+
+fn apply_event(mut st: State, line: str) -> (u64, u64) fails { CliErr } {
+    let v = try { std.json.Value.parse(line)? } catch { _ => fail err("invalid event JSON") }
+    if !v.is_object() { fail err("event must be object") }
+    let op = if v.get_view("op") is .Some(ov) { if ov.as_str() is .Some(s) { s } else { fail err("missing op") } } else { fail err("missing op") }
+    let ti = if v.get_view("track") is .Some(tv) { if tv.as_u64() is .Some(n) { n } else { fail err("invalid track") } } else { fail err("invalid track") }
+    if ti >= st.tracks.len() { fail err("track index out of range: $ti") }
+    let blen = st.tracks[ti].bytes
+    if op == "req" || op == "recv" || op == "drop" || op == "evict" {
+        let s = if v.get_view("start") is .Some(sv) { if sv.as_u64() is .Some(n) { n } else { fail err("invalid start") } } else { fail err("invalid start") }
+        let l = if v.get_view("len") is .Some(lv) { if lv.as_u64() is .Some(n) { n } else { fail err("invalid len") } } else { fail err("invalid len") }
+        if s > blen || l > blen - s { fail err("range out of bounds") }
+        if op == "req" {
+            let probe = rs_new()
+            rs_add(mut probe, s, l)
+            rs_add_set(mut st.tracks[ti].req, rs_minus(probe, st.tracks[ti].dl))
+        } else if op == "recv" {
+            rs_add(mut st.tracks[ti].dl, s, l)
+            rs_sub(mut st.tracks[ti].req, s, l)
+        } else if op == "drop" {
+            rs_sub(mut st.tracks[ti].req, s, l)
+        } else {
+            rs_sub(mut st.tracks[ti].dl, s, l)
+        }
+        return (0u64, 0u64)
+    }
+    if op == "seek" {
+        let p = if v.get_view("pos") is .Some(pv) { if pv.as_u64() is .Some(n) { n } else { fail err("invalid pos") } } else { fail err("invalid pos") }
+        if p > blen { fail err("seek pos out of bounds") }
+        st.tracks[ti].pos = p
+        let rem = blen - p
+        let w = if st.tracks[ti].ra < rem { st.tracks[ti].ra } else { rem }
+        let gaps: u64 = 0u64
+        if w > 0u64 {
+            let probe = rs_new()
+            rs_add(mut probe, p, w)
+            gaps = rs_total_len(rs_minus(rs_minus(probe, st.tracks[ti].dl), st.tracks[ti].req))
+        }
+        let ready: u64 = if rs_contained_from(st.tracks[ti].dl, p) >= w { 1u64 } else { 0u64 }
+        return (gaps, ready)
+    }
+    fail err("unknown stream op: $op")
+}
+
+fn agg_stream(st: State) -> (u64, u64, u64) {
+    let dl: u64 = 0u64; let req: u64 = 0u64; let spans: u64 = 0u64
+    for i: u64 in 0..st.tracks.len() {
+        dl += rs_total_len(st.tracks[i].dl)
+        req += rs_total_len(st.tracks[i].req)
+        spans += st.tracks[i].dl.ranges.len()
+    }
+    (dl, req, spans)
+}
+
+fn save_state(path: str, st: State) needs { std.sys.Fs } fails { CliErr } {
+    let out = std.bytes.Bytes.with_capacity(st.tracks.len() * 140u64 + 256u64)
+    out.push_str("{\"cfg\":{\"bitrate_kbps\":"); out.push_u64(st.cfg.bitrate_kbps)
+    out.push_str(",\"chunk_bytes\":"); out.push_u64(st.cfg.chunk_bytes)
+    out.push_str(",\"read_ahead_sec\":"); out.push_u64(st.cfg.read_ahead_sec)
+    out.push_str(",\"dedup_tracks\":"); out.push_str(if st.cfg.dedup_tracks { "true" } else { "false" })
+    out.push_str(",\"only_playable\":"); out.push_str(if st.cfg.only_playable { "true" } else { "false" })
+    out.push_str("},\"tracks\":[")
+    for i: u64 in 0..st.tracks.len() {
+        if i > 0u64 { out.push_str(",") }
+        out.push_str("{\"uri\":"); push_quoted(mut out, st.tracks[i].uri)
+        out.push_str(",\"title\":"); push_quoted(mut out, st.tracks[i].title)
+        out.push_str(",\"artist\":"); push_quoted(mut out, st.tracks[i].artist)
+        out.push_str(",\"ms\":"); out.push_u64(st.tracks[i].ms)
+        out.push_str(",\"bytes\":"); out.push_u64(st.tracks[i].bytes)
+        out.push_str(",\"ra\":"); out.push_u64(st.tracks[i].ra)
+        out.push_str(",\"play\":"); out.push_str(if st.tracks[i].play { "true" } else { "false" })
+        out.push_str(",\"dl\":[")
+        for j: u64 in 0..st.tracks[i].dl.ranges.len() {
+            if j > 0u64 { out.push_str(",") }
+            out.push_str("["); out.push_u64(st.tracks[i].dl.ranges[j].start); out.push_str(","); out.push_u64(st.tracks[i].dl.ranges[j].length); out.push_str("]")
+        }
+        out.push_str("],\"req\":[")
+        for j: u64 in 0..st.tracks[i].req.ranges.len() {
+            if j > 0u64 { out.push_str(",") }
+            out.push_str("["); out.push_u64(st.tracks[i].req.ranges[j].start); out.push_str(","); out.push_u64(st.tracks[i].req.ranges[j].length); out.push_str("]")
+        }
+        out.push_str("],\"pos\":"); out.push_u64(st.tracks[i].pos); out.push_str("}")
+    }
+    out.push_str("],\"q\":{\"order\":[")
+    for i: u64 in 0..st.order.len() {
+        if i > 0u64 { out.push_str(",") }
+        out.push_u64(st.order[i])
+    }
+    out.push_str("],\"orig_first\":"); out.push_i64(st.orig_first)
+    out.push_str(",\"shuffled\":"); out.push_str(if st.shuffled { "true" } else { "false" })
+    out.push_str(",\"seed\":"); out.push_u64(st.seed)
+    out.push_str(",\"anchor\":"); push_quoted(mut out, st.anchor)
+    out.push_str(",\"cursor\":"); out.push_u64(st.cursor)
+    out.push_str("},\"hist\":[")
+    for i: u64 in 0..st.hist.len() {
+        if i > 0u64 { out.push_str(",") }
+        push_quoted(mut out, st.hist[i])
+    }
+    out.push_str("]}")
+    let s = try { out.to_str()? } catch { _ => fail err("utf8 error encoding state") }
+    try { std.sys.write_text(path, s)? } catch { _ => fail err("failed to write state $path") }
+}
+
+fn load_state(path: str) -> State needs { std.sys.Fs } fails { CliErr } {
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => fail err("failed to read state $path") }
+    let v = try { std.json.Value.parse(text)? } catch { _ => fail err("invalid state JSON") }
+    if !v.is_object() { fail err("invalid state schema") }
+    let cfg = default_cfg()
+    if v.get_view("cfg") is .Some(co) {
+        cfg.bitrate_kbps = if co.get_view("bitrate_kbps") is .Some(x) { x.as_u64() ?? 320u64 } else { 320u64 }
+        cfg.chunk_bytes = if co.get_view("chunk_bytes") is .Some(x) { x.as_u64() ?? 65536u64 } else { 65536u64 }
+        cfg.read_ahead_sec = if co.get_view("read_ahead_sec") is .Some(x) { x.as_u64() ?? 5u64 } else { 5u64 }
+        cfg.dedup_tracks = if co.get_view("dedup_tracks") is .Some(x) { x.as_bool() ?? true } else { true }
+        cfg.only_playable = if co.get_view("only_playable") is .Some(x) { x.as_bool() ?? true } else { true }
+    } else { fail err("missing cfg") }
+    let tracks = Vec.new<Track>()
+    if v.get_view("tracks") is .Some(ta) {
+        if !ta.is_array() { fail err("bad tracks") }
+        for i: u64 in 0..ta.len() {
+            if ta.at_view(i) is .Some(to) {
+                let dl = rs_new()
+                if to.get_view("dl") is .Some(da) {
+                    for j: u64 in 0..da.len() {
+                        if da.at_view(j) is .Some(iv) {
+                            let s = if iv.at_view(0u64) is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 }
+                            let l = if iv.at_view(1u64) is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 }
+                            rs_add(mut dl, s, l)
+                        }
+                    }
+                }
+                let req = rs_new()
+                if to.get_view("req") is .Some(ra_v) {
+                    for j: u64 in 0..ra_v.len() {
+                        if ra_v.at_view(j) is .Some(iv) {
+                            let s = if iv.at_view(0u64) is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 }
+                            let l = if iv.at_view(1u64) is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 }
+                            rs_add(mut req, s, l)
+                        }
+                    }
+                }
+                tracks.push(Track {
+                    uri: if to.get_view("uri") is .Some(x) { x.as_str() ?? "" } else { "" },
+                    title: if to.get_view("title") is .Some(x) { x.as_str() ?? "" } else { "" },
+                    artist: if to.get_view("artist") is .Some(x) { x.as_str() ?? "" } else { "" },
+                    ms: if to.get_view("ms") is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 },
+                    bytes: if to.get_view("bytes") is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 },
+                    ra: if to.get_view("ra") is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 },
+                    play: if to.get_view("play") is .Some(x) { x.as_bool() ?? false } else { false },
+                    dl, req,
+                    pos: if to.get_view("pos") is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 },
+                })
+            }
+        }
+    } else { fail err("missing tracks") }
+    let order = Vec.new<u64>()
+    let orig_first: i64 = -1i64; let shuffled = false; let seed: u64 = 0u64; let anchor = ""; let cursor: u64 = 0u64
+    if v.get_view("q") is .Some(qo) {
+        if qo.get_view("order") is .Some(oa) {
+            for i: u64 in 0..oa.len() {
+                if oa.at_view(i) is .Some(x) { order.push(x.as_u64() ?? 0u64) }
+            }
+        }
+        orig_first = if qo.get_view("orig_first") is .Some(x) { x.as_i64() ?? -1i64 } else { -1i64 }
+        shuffled = if qo.get_view("shuffled") is .Some(x) { x.as_bool() ?? false } else { false }
+        seed = if qo.get_view("seed") is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 }
+        anchor = if qo.get_view("anchor") is .Some(x) { x.as_str() ?? "" } else { "" }
+        cursor = if qo.get_view("cursor") is .Some(x) { x.as_u64() ?? 0u64 } else { 0u64 }
+    } else { fail err("missing q") }
+    let hist = Vec.new<str>()
+    if v.get_view("hist") is .Some(ha) {
+        for i: u64 in 0..ha.len() {
+            if ha.at_view(i) is .Some(x) { hist.push(x.as_str() ?? "") }
+        }
+    } else { fail err("missing hist") }
+    State { cfg, tracks, order, orig_first, shuffled, seed, anchor, cursor, hist }
+}
+
+fn head_uri(st: State) -> str {
+    if st.order.is_empty() { "" } else { st.tracks[st.order[st.cursor]].uri.clone() }
+}
+
+fn get_flag(args: Vec<str>, name: str) -> Option<str> fails { CliErr } {
+    for i: u64 in 0..args.len() {
+        if args[i] == name {
+            if i + 1u64 >= args.len() { fail err("missing value for $name") }
+            return .Some(args[i + 1u64].clone())
+        }
+    }
+    .None
+}
+
+fn has_arg(args: Vec<str>, name: str) -> bool {
+    for i: u64 in 0..args.len() { if args[i] == name { return true } }
+    false
+}
+
+fn write_line(s: str) needs { std.sys.Stdio } fails { CliErr } {
+    let b = std.bytes.Bytes.with_capacity(s.len() + 1u64)
+    b.push_str(s)
+    b.push_byte(10u8)
+    try { std.sys.Stdio.write_out(b.view_of())? } catch { _ => fail err("stdout write failed") }
+}
+
+fn read_line(mut pending: std.bytes.Bytes) -> Option<str> needs { std.sys.Stdio } fails { CliErr } {
+    while true {
+        let bv = pending.view_of()
+        for i: u64 in 0..bv.len() {
+            if bv[i] == 10u8 {
+                let lb = std.bytes.Bytes.with_capacity(i)
+                lb.push_bytes(bv[0..i])
+                let rb = std.bytes.Bytes.with_capacity(bv.len() - i - 1u64)
+                if i + 1u64 < bv.len() { rb.push_bytes(bv[(i + 1u64)..bv.len()]) }
+                pending = rb
+                return .Some(try { lb.to_str()? } catch { _ => fail err("invalid utf8") })
+            }
+        }
+        let chunk = std.bytes.Bytes.with_capacity(4096u64)
+        let n = try { std.sys.Stdio.read_in(mut chunk)? } catch { _ => fail err("stdin read error") }
+        if n == 0u64 {
+            if pending.is_empty() { return .None }
+            let s = try { pending.to_str()? } catch { _ => fail err("invalid utf8") }
+            pending = std.bytes.Bytes.new()
+            return .Some(s)
+        }
+        pending.push_bytes(chunk.view_of())
+    }
+    .None
+}
+
+fn run_cli(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { CliErr } {
+    if args.is_empty() { fail err("missing subcommand") }
+    if args[0] == "--version" { write_line("spotctl 1.0.0")?; return }
+    let cmd = args[0]
+    let rest = args.slice(1u64, args.len())
+    if cmd == "ingest" {
+        let in_p = if get_flag(rest, "--input")? is .Some(s) { s } else { fail err("missing --input") }
+        let st_p = if get_flag(rest, "--state")? is .Some(s) { s } else { fail err("missing --state") }
+        let cfg = load_config(get_flag(rest, "--config")?)?
+        let res = ingest_text(read_source(in_p)?, cfg, has_arg(rest, "--strict"))?
+        save_state(st_p, res.st)?
+        let h = state_hash(res.st)
+        write_line("{\"cmd\":\"ingest\",\"accepted\":${res.accepted},\"rejected\":${res.rejected},\"deduped\":${res.deduped},\"playable\":${res.playable},\"total_ms\":${res.total_ms},\"total_bytes\":${res.total_bytes},\"state_hash\":\"$h\"}")?
+    } else if cmd == "queue" {
+        let st_p = if get_flag(rest, "--state")? is .Some(s) { s } else { fail err("missing --state") }
+        let st = load_state(st_p)?
+        let act = ""
+        if has_arg(rest, "shuffle") {
+            let ss = if get_flag(rest, "--seed")? is .Some(s) { s } else { fail err("missing --seed") }
+            let seed = try { std.num.parse_u64(ss)? } catch { _ => fail err("invalid --seed") }
+            let anchor = if get_flag(rest, "--anchor")? is .Some(s) { s } else { "" }
+            do_shuffle(mut st, seed, anchor)?
+            act = "shuffle"
+        } else if has_arg(rest, "unshuffle") {
+            do_unshuffle(mut st)
+            act = "unshuffle"
+        } else if has_arg(rest, "next") {
+            let steps: u64 = if get_flag(rest, "--steps")? is .Some(s) {
+                try { std.num.parse_u64(s)? } catch { _ => fail err("invalid --steps") }
+            } else { 1u64 }
+            do_next(mut st, steps)
+            act = "next"
+        } else { fail err("unknown queue action") }
+        save_state(st_p, st)?
+        let h = state_hash(st)
+        let hd = head_uri(st)
+        let shuf_s = if st.shuffled { "true" } else { "false" }
+        let b = std.bytes.Bytes.new()
+        b.push_str("{\"cmd\":\"queue\",\"act\":\"$act\",\"len\":"); b.push_u64(st.order.len())
+        b.push_str(",\"cursor\":"); b.push_u64(st.cursor)
+        b.push_str(",\"head\":"); push_quoted(mut b, hd)
+        b.push_str(",\"shuffled\":$shuf_s,\"hist\":"); b.push_u64(st.hist.len())
+        b.push_str(",\"state_hash\":\"$h\"}")
+        write_line(b.to_str() ?? "{}")?
+    } else if cmd == "stream" {
+        let st_p = if get_flag(rest, "--state")? is .Some(s) { s } else { fail err("missing --state") }
+        let ev_p = if get_flag(rest, "--events")? is .Some(s) { s } else { fail err("missing --events") }
+        let st = load_state(st_p)?
+        let cfg_opt = get_flag(rest, "--config")?
+        if cfg_opt.is_some() { st.cfg = load_config(cfg_opt)? }
+        let lines = read_source(ev_p)?.lines()
+        let ev_cnt: u64 = 0u64; let gaps: u64 = 0u64; let ready: u64 = 0u64
+        for i: u64 in 0..lines.len() {
+            let line = lines[i].trim()
+            if line.is_empty() { continue }
+            let (g, r) = apply_event(mut st, line)?
+            gaps += g; ready += r; ev_cnt += 1u64
+        }
+        save_state(st_p, st)?
+        let (dl, req, spans) = agg_stream(st)
+        let h = state_hash(st)
+        write_line("{\"cmd\":\"stream\",\"events\":$ev_cnt,\"dl\":$dl,\"req\":$req,\"gaps\":$gaps,\"ready\":$ready,\"spans\":$spans,\"state_hash\":\"$h\"}")?
+    } else if cmd == "session" {
+        let cat_p = if get_flag(rest, "--catalog")? is .Some(s) { s } else { fail err("missing --catalog") }
+        let ev_p = if get_flag(rest, "--events")? is .Some(s) { s } else { fail err("missing --events") }
+        let st_p = if get_flag(rest, "--state")? is .Some(s) { s } else { fail err("missing --state") }
+        let ss = if get_flag(rest, "--seed")? is .Some(s) { s } else { fail err("missing --seed") }
+        let seed = try { std.num.parse_u64(ss)? } catch { _ => fail err("invalid --seed") }
+        let cfg = load_config(get_flag(rest, "--config")?)?
+        let ing = ingest_text(read_source(cat_p)?, cfg, false)?
+        let st = ing.st
+        let anchor = if st.tracks.len() > 1u64 { st.tracks[st.tracks.len() / 2u64].uri.clone() } else { "" }
+        do_shuffle(mut st, seed, anchor)?
+        let lines = read_source(ev_p)?.lines()
+        let ev_cnt: u64 = 0u64; let gaps: u64 = 0u64; let ready: u64 = 0u64
+        for i: u64 in 0..lines.len() {
+            let line = lines[i].trim()
+            if line.is_empty() { continue }
+            let (g, r) = apply_event(mut st, line)?
+            gaps += g; ready += r; ev_cnt += 1u64
+        }
+        let un_ok = if st.shuffled { check_unshuffle(st.tracks.len(), seed, st.orig_first, st.order) } else { true }
+        save_state(st_p, st)?
+        let (dl, req, spans) = agg_stream(st)
+        let h = state_hash(st)
+        let hd = head_uri(st)
+        let un_s = if un_ok { "true" } else { "false" }
+        let b = std.bytes.Bytes.new()
+        b.push_str("{\"cmd\":\"session\",\"accepted\":${ing.accepted},\"rejected\":${ing.rejected},\"deduped\":${ing.deduped},\"events\":$ev_cnt,\"dl\":$dl,\"req\":$req,\"gaps\":$gaps,\"ready\":$ready,\"spans\":$spans,\"unshuffle_ok\":$un_s,\"head\":")
+        push_quoted(mut b, hd)
+        b.push_str(",\"state_hash\":\"$h\"}")
+        write_line(b.to_str() ?? "{}")?
+    } else if cmd == "serve" {
+        let st_p = if get_flag(rest, "--state")? is .Some(s) { s } else { fail err("missing --state") }
+        let st = load_state(st_p)?
+        let cfg_opt = get_flag(rest, "--config")?
+        if cfg_opt.is_some() { st.cfg = load_config(cfg_opt)? }
+        let pending = std.bytes.Bytes.new()
+        while true {
+            if read_line(mut pending)? is .Some(raw) {
+                let t = raw.trim()
+                if t.is_empty() { continue }
+                if t == "QUIT" { write_line("{\"ok\":true,\"bye\":true}")?; break }
+                else if t == "STATUS" {
+                    let h = state_hash(st); let hd = head_uri(st); let sh = if st.shuffled { "true" } else { "false" }
+                    let b = std.bytes.Bytes.new()
+                    b.push_str("{\"ok\":true,\"tracks\":"); b.push_u64(st.tracks.len()); b.push_str(",\"cursor\":"); b.push_u64(st.cursor)
+                    b.push_str(",\"head\":"); push_quoted(mut b, hd); b.push_str(",\"shuffled\":$sh,\"state_hash\":\"$h\"}")
+                    write_line(b.to_str() ?? "{}")?
+                } else if t.starts_with("SHUFFLE ") {
+                    let s_str = t[8..t.len()].trim()
+                    let seed = try { std.num.parse_u64(s_str)? } catch { _ => fail err("invalid SHUFFLE seed") }
+                    do_shuffle(mut st, seed, "")?
+                    let h = state_hash(st); let hd = head_uri(st)
+                    let b = std.bytes.Bytes.new()
+                    b.push_str("{\"ok\":true,\"act\":\"shuffle\",\"head\":"); push_quoted(mut b, hd); b.push_str(",\"state_hash\":\"$h\"}")
+                    write_line(b.to_str() ?? "{}")?
+                } else if t == "UNSHUFFLE" {
+                    do_unshuffle(mut st)
+                    let h = state_hash(st); let hd = head_uri(st)
+                    let b = std.bytes.Bytes.new()
+                    b.push_str("{\"ok\":true,\"act\":\"unshuffle\",\"head\":"); push_quoted(mut b, hd); b.push_str(",\"state_hash\":\"$h\"}")
+                    write_line(b.to_str() ?? "{}")?
+                } else if t.starts_with("NEXT ") {
+                    let s_str = t[5..t.len()].trim()
+                    let k = try { std.num.parse_u64(s_str)? } catch { _ => fail err("invalid NEXT steps") }
+                    do_next(mut st, k)
+                    let h = state_hash(st); let hd = head_uri(st)
+                    let b = std.bytes.Bytes.new()
+                    b.push_str("{\"ok\":true,\"act\":\"next\",\"cursor\":"); b.push_u64(st.cursor); b.push_str(",\"head\":"); push_quoted(mut b, hd); b.push_str(",\"state_hash\":\"$h\"}")
+                    write_line(b.to_str() ?? "{}")?
+                } else if t.starts_with("STREAM ") {
+                    let (g, _) = apply_event(mut st, t[7..t.len()].trim())?
+                    let (dl, _, _) = agg_stream(st)
+                    write_line("{\"ok\":true,\"act\":\"stream\",\"dl\":$dl,\"gaps\":$g}")?
+                } else if t == "MEM" {
+                    let ha = std.perf.heap_allocs()
+                    let hb = std.perf.heap_bytes()
+                    let bc = std.perf.buffer_copies()
+                    write_line("{\"ok\":true,\"tracks\":${st.tracks.len()},\"heap_allocs\":$ha,\"heap_bytes\":$hb,\"buffer_copies\":$bc}")?
+                } else {
+                    write_line("{\"ok\":false,\"error\":\"unknown command\"}")?
+                }
+            } else { break }
+        }
+    } else { fail err("unknown subcommand: $cmd") }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let res = try run_cli(args)
+        match res {
+            .Ok(()) => 0u8,
+            .Err(e) => {
+                std.sys.Stdio.eprintln("error: ${e.msg}")
+                2u8
+            },
+        }
+    }
+}

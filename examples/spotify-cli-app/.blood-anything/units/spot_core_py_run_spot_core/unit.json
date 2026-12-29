@@ -1,0 +1,34 @@
+{
+  "unit_id": "spot_core.py::run_spot_core",
+  "slug": "spot_core_py_run_spot_core",
+  "lang": "python",
+  "source_file": "spot_core.py",
+  "symbol": "run_spot_core",
+  "target": "native",
+  "functions": [
+    {
+      "name": "run_spot_core",
+      "start_line": 185,
+      "end_line": 249,
+      "params": [
+        {
+          "name": "payload_json",
+          "source_type": "str",
+          "blood_type": "str"
+        }
+      ],
+      "return_source_type": "str",
+      "return_blood_type": "str",
+      "is_async": false,
+      "is_method": false,
+      "class_name": null,
+      "detected_effects": [],
+      "can_throw": true
+    }
+  ],
+  "detected_effects": [],
+  "legacy_loc": 65,
+  "bridge_artifact": "blood/spot_core_py_run_spot_core/libba_spot_core_py_run_spot_core.so",
+  "wrapper_file": "blood/spot_core_py_run_spot_core/ba_spot_core_py_run_spot_core_wrapper.py",
+  "is_stateful": false
+}

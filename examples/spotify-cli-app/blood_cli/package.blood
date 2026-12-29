@@ -1,0 +1,7 @@
+Package {
+    name: "spotctl_blood"
+    src: "."
+    entry: "spotctl_blood.main"
+    caps: [.Env, .Fs, .Stdio]
+    test_caps: []
+}
