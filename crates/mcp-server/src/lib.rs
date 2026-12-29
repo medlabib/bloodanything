@@ -1,0 +1,1194 @@
+//! Stateless MCP 2.0 (`2026-07-28`) server for `blood-anything`.
+//!
+//! Implements:
+//! - Stateless core (`server/discover`, no `initialize` handshake, no session IDs,
+//!   per-request `_meta["io.modelcontextprotocol/protocolVersion"]`, explicit `project_root`)
+//! - `io.modelcontextprotocol/tasks` (SEP-2663: durable tasks on disk, `resultType: "task"`,
+//!   inline `tasks/get` result, `input_required` pause + `tasks/update` resume, `tasks/cancel`)
+//! - `io.modelcontextprotocol/ui` (`ui://blood-anything/cockpit`, `text/html;profile=mcp-app`)
+//! - `io.modelcontextprotocol/skills` (`skills/list`, `skills/get`, `resources/read` with
+//!   full SHA-256 manifests and live `blood guide` documentation injected from local toolchain)
+//! - SEP-2164 error code `-32602` for missing resources/tasks/skills.
+
+use axum::{
+    Json, Router,
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::IntoResponse,
+    routing::post,
+};
+use blood_anything_analyzer::analyze_project;
+use blood_anything_bridge::scaffold_bridge;
+use blood_anything_core::{
+    BridgeTarget, SourceLang, load_unit_config, read_to_string, sha256_bytes, tasks_dir,
+    write_atomic,
+};
+use blood_anything_fuzzer::{run_bench, run_fuzz, run_lift};
+use blood_anything_gate::run_gate;
+use blood_anything_recorder::{RecordOptions, record_unit};
+use blood_anything_toolchain::{BloodToolchain, missing_toolchain_matrix};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio_util::sync::CancellationToken;
+use tower_http::cors::CorsLayer;
+use uuid::Uuid;
+
+pub const MCP_PROTOCOL_VERSION: &str = "2026-07-28";
+pub const COCKPIT_URI: &str = "ui://blood-anything/cockpit";
+pub const COCKPIT_MIME: &str = "text/html;profile=mcp-app";
+pub const COCKPIT_HTML: &str = include_str!("../../../ui/cockpit.html");
+
+const CORE_SKILL_MD: &str = include_str!("../../../skills/SKILL.md");
+const PY_SKILL_MD: &str = include_str!("../../../skills/langs/port-python-to-blood.md");
+const TS_SKILL_MD: &str = include_str!("../../../skills/langs/port-ts-to-blood.md");
+const GO_SKILL_MD: &str = include_str!("../../../skills/langs/port-go-to-blood.md");
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkillFileEntry {
+    pub uri: String,
+    pub mime_type: String,
+    pub sha256: String,
+    pub size: usize,
+    #[serde(skip)]
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkillBundle {
+    pub uri: String,
+    pub name: String,
+    pub description: String,
+    pub frontmatter: Value,
+    pub files: Vec<SkillFileEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskRecord {
+    pub task_id: String,
+    pub project_root: String,
+    pub tool_name: String,
+    pub state: String, // "working" | "input_required" | "completed" | "failed" | "cancelled"
+    pub ttl_ms: u64,
+    pub poll_interval_ms: u64,
+    pub input_requests: Option<Value>,
+    pub result: Option<Value>,
+    pub error: Option<Value>,
+}
+
+#[derive(Clone)]
+pub struct McpServerState {
+    pub toolchain: Option<BloodToolchain>,
+    pub skills: Vec<SkillBundle>,
+    pub resources: BTreeMap<String, (String, String)>, // uri -> (mime_type, content)
+    pub cancel_tokens: Arc<Mutex<HashMap<String, CancellationToken>>>,
+    pub task_index: Arc<Mutex<HashMap<String, String>>>, // taskId -> project_root
+}
+
+impl McpServerState {
+    pub fn new(toolchain: Option<BloodToolchain>) -> Self {
+        let mut resources = BTreeMap::new();
+        resources.insert(
+            COCKPIT_URI.to_string(),
+            (COCKPIT_MIME.to_string(), COCKPIT_HTML.to_string()),
+        );
+
+        // Dynamically inject live `blood guide` cards from local toolchain in parallel.
+        let mut core_files = vec![make_skill_file(
+            "skill://blood-anything/core/SKILL.md",
+            "text/markdown",
+            CORE_SKILL_MD.to_string(),
+        )];
+
+        if let Some(ref tc) = toolchain {
+            let topics = ["overview", "language", "ownership", "effects", "bytes", "ffi", "testing", "traps"];
+            let docs: Vec<(&str, Option<String>)> = std::thread::scope(|s| {
+                let handles: Vec<_> = topics
+                    .iter()
+                    .map(|&topic| {
+                        let arg = if topic == "overview" { None } else { Some(topic) };
+                        s.spawn(move || (topic, tc.guide(arg).ok()))
+                    })
+                    .collect();
+                handles.into_iter().filter_map(|h| h.join().ok()).collect()
+            });
+            for (topic, maybe_doc) in docs {
+                if let Some(doc) = maybe_doc {
+                    let uri = format!("skill://blood-anything/core/references/blood-guide-{topic}.md");
+                    core_files.push(make_skill_file(&uri, "text/markdown", doc));
+                }
+            }
+        } else {
+            core_files.push(make_skill_file(
+                "skill://blood-anything/core/references/blood-guide-offline.md",
+                "text/markdown",
+                "Blood compiler not detected on PATH. Run `doctor` after installing Blood.\n"
+                    .to_string(),
+            ));
+        }
+
+        for f in &core_files {
+            resources.insert(f.uri.clone(), (f.mime_type.clone(), f.content.clone()));
+        }
+
+        let py_file = make_skill_file(
+            "skill://blood-anything/langs/port-python-to-blood/SKILL.md",
+            "text/markdown",
+            PY_SKILL_MD.to_string(),
+        );
+        let ts_file = make_skill_file(
+            "skill://blood-anything/langs/port-ts-to-blood/SKILL.md",
+            "text/markdown",
+            TS_SKILL_MD.to_string(),
+        );
+        let go_file = make_skill_file(
+            "skill://blood-anything/langs/port-go-to-blood/SKILL.md",
+            "text/markdown",
+            GO_SKILL_MD.to_string(),
+        );
+        for f in [&py_file, &ts_file, &go_file] {
+            resources.insert(f.uri.clone(), (f.mime_type.clone(), f.content.clone()));
+        }
+
+        let skills = vec![
+            SkillBundle {
+                uri: "skill://blood-anything/core/SKILL.md".to_string(),
+                name: "blood-anything".to_string(),
+                description: "Core migration harness loop with live local `blood guide` cards."
+                    .to_string(),
+                frontmatter: json!({
+                    "name": "blood-anything",
+                    "description": "Core migration harness loop with live local blood guide cards.",
+                    "bloodVersion": toolchain.as_ref().map(|t| t.version.clone()).unwrap_or_else(|| "missing".to_string())
+                }),
+                files: core_files,
+            },
+            SkillBundle {
+                uri: py_file.uri.clone(),
+                name: "port-python-to-blood".to_string(),
+                description: "Port Python modules to Blood via Native C ABI cdylib.".to_string(),
+                frontmatter: json!({
+                    "name": "port-python-to-blood",
+                    "description": "Port Python modules to Blood via Native C ABI cdylib."
+                }),
+                files: vec![py_file],
+            },
+            SkillBundle {
+                uri: ts_file.uri.clone(),
+                name: "port-ts-to-blood".to_string(),
+                description: "Port TypeScript/JS modules to Blood Micro-Wasm.".to_string(),
+                frontmatter: json!({
+                    "name": "port-ts-to-blood",
+                    "description": "Port TypeScript/JS modules to Blood Micro-Wasm."
+                }),
+                files: vec![ts_file],
+            },
+            SkillBundle {
+                uri: go_file.uri.clone(),
+                name: "port-go-to-blood".to_string(),
+                description: "Port Go packages to Blood via cgo, std.hot, and verify.spec."
+                    .to_string(),
+                frontmatter: json!({
+                    "name": "port-go-to-blood",
+                    "description": "Port Go packages to Blood via cgo, std.hot, and verify.spec."
+                }),
+                files: vec![go_file],
+            },
+        ];
+
+        Self {
+            toolchain,
+            skills,
+            resources,
+            cancel_tokens: Arc::new(Mutex::new(HashMap::new())),
+            task_index: Arc::new(Mutex::new(load_task_index())),
+        }
+    }
+
+    pub async fn handle_rpc(&self, req: Value) -> Option<Value> {
+        let id = req.get("id").cloned();
+        let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
+        let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+
+        // Notifications without `id` receive no response.
+        let id = id?;
+
+        let meta = params.get("_meta").and_then(|v| v.as_object());
+        let client_supports_tasks = meta
+            .and_then(|m| m.get("io.modelcontextprotocol/clientCapabilities"))
+            .and_then(|c| c.get("extensions"))
+            .and_then(|e| e.get("io.modelcontextprotocol/tasks"))
+            .is_some();
+
+        // Check protocolVersion if explicitly supplied
+        if let Some(ver) = meta
+            .and_then(|m| m.get("io.modelcontextprotocol/protocolVersion"))
+            .and_then(|v| v.as_str())
+            && ver != MCP_PROTOCOL_VERSION
+        {
+            return Some(rpc_err(
+                id,
+                -32602,
+                &format!("unsupported protocolVersion `{ver}`; expected `{MCP_PROTOCOL_VERSION}`"),
+            ));
+        }
+
+        let resp = match method {
+            "server/discover" => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "resultType": "complete",
+                    "supportedVersions": [MCP_PROTOCOL_VERSION],
+                    "capabilities": {
+                        "tools": {},
+                        "resources": {},
+                        "extensions": {
+                            "io.modelcontextprotocol/tasks": {},
+                            "io.modelcontextprotocol/ui": {},
+                            "io.modelcontextprotocol/skills": { "directoryRead": true }
+                        }
+                    },
+                    "_meta": {
+                        "io.modelcontextprotocol/serverInfo": {
+                            "name": "blood-anything",
+                            "version": env!("CARGO_PKG_VERSION")
+                        }
+                    },
+                    "instructions": "Deterministic migration harness for porting codebases to Blood. Pass `project_root` explicitly on every tool call. Load `skill://blood-anything/core/SKILL.md` before writing Blood code.",
+                    "ttlMs": 3600000,
+                    "cacheScope": "public"
+                }
+            }),
+            "tools/list" => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "resultType": "complete",
+                    "tools": tool_definitions(),
+                    "ttlMs": 3600000,
+                    "cacheScope": "public"
+                }
+            }),
+            "tools/call" => self.handle_tool_call(id, &params, client_supports_tasks).await,
+            "resources/list" => {
+                let items: Vec<Value> = self
+                    .resources
+                    .iter()
+                    .map(|(uri, (mime, _))| json!({ "uri": uri, "name": uri, "mimeType": mime }))
+                    .collect();
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": { "resultType": "complete", "resources": items }
+                })
+            }
+            "resources/read" => {
+                let uri = params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
+                match self.resources.get(uri) {
+                    Some((mime, text)) => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "resultType": "complete",
+                            "contents": [{ "uri": uri, "mimeType": mime, "text": text }]
+                        }
+                    }),
+                    None => rpc_err(id, -32602, &format!("resource not found: {uri}")),
+                }
+            }
+            "resources/directory/read" => {
+                let prefix = params.get("uri").and_then(|v| v.as_str()).unwrap_or("skill://");
+                let items: Vec<Value> = self
+                    .resources
+                    .iter()
+                    .filter(|(u, _)| u.starts_with(prefix))
+                    .map(|(u, (mime, _))| json!({ "uri": u, "mimeType": mime }))
+                    .collect();
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": { "resultType": "complete", "entries": items }
+                })
+            }
+            "skills/list" => {
+                let list: Vec<Value> = self.skills.iter().map(serialize_skill_entry).collect();
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "resultType": "complete",
+                        "skills": list,
+                        "ttlMs": 3600000,
+                        "cacheScope": "public"
+                    }
+                })
+            }
+            "skills/get" => {
+                let uri = params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
+                match self.skills.iter().find(|s| s.uri == uri || s.name == uri) {
+                    Some(s) => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": { "resultType": "complete", "skill": serialize_skill_entry(s) }
+                    }),
+                    None => rpc_err(id, -32602, &format!("skill not found: {uri}")),
+                }
+            }
+            "tasks/get" => self.handle_tasks_get(id, &params),
+            "tasks/update" => self.handle_tasks_update(id, &params).await,
+            "tasks/cancel" => self.handle_tasks_cancel(id, &params),
+            _ => rpc_err(id, -32601, &format!("method not found: {method}")),
+        };
+        Some(resp)
+    }
+
+    async fn handle_tool_call(&self, id: Value, params: &Value, client_supports_tasks: bool) -> Value {
+        let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+
+        let is_async_candidate = matches!(name, "record" | "fuzz" | "bench" | "gate");
+        if client_supports_tasks && is_async_candidate {
+            let Some(root_str) = args.get("project_root").and_then(|v| v.as_str()) else {
+                return rpc_err(id, -32602, "missing required argument `project_root`");
+            };
+            let task_id = format!("ba_task_{}", Uuid::new_v4().simple());
+            let rec = TaskRecord {
+                task_id: task_id.clone(),
+                project_root: root_str.to_string(),
+                tool_name: name.to_string(),
+                state: "working".to_string(),
+                ttl_ms: 3_600_000,
+                poll_interval_ms: 250,
+                input_requests: None,
+                result: None,
+                error: None,
+            };
+            if let Err(e) = save_task(Path::new(root_str), &rec) {
+                return rpc_err(id, -32000, &format!("failed to persist task: {e}"));
+            }
+            {
+                let mut idx = self.task_index.lock().unwrap();
+                idx.insert(task_id.clone(), root_str.to_string());
+                save_task_index(&idx);
+            }
+
+            let token = CancellationToken::new();
+            self.cancel_tokens
+                .lock()
+                .unwrap()
+                .insert(task_id.clone(), token.clone());
+
+            let state_clone = self.clone();
+            let name_owned = name.to_string();
+            let args_owned = args.clone();
+            let root_owned = root_str.to_string();
+            let tid_owned = task_id.clone();
+
+            tokio::spawn(async move {
+                let res = tokio::task::spawn_blocking(move || {
+                    state_clone.execute_tool_blocking(&name_owned, &args_owned)
+                })
+                .await
+                .unwrap_or_else(|e| Err(format!("tool worker panicked: {e}")));
+                if token.is_cancelled() {
+                    let _ = update_task_state(Path::new(&root_owned), &tid_owned, "cancelled", None, None, None);
+                    return;
+                }
+                match res {
+                    Ok((payload, requires_input)) => {
+                        if let Some(reqs) = requires_input {
+                            let _ = update_task_state(
+                                Path::new(&root_owned),
+                                &tid_owned,
+                                "input_required",
+                                Some(reqs),
+                                Some(payload),
+                                None,
+                            );
+                        } else {
+                            let _ = update_task_state(
+                                Path::new(&root_owned),
+                                &tid_owned,
+                                "completed",
+                                None,
+                                Some(payload),
+                                None,
+                            );
+                        }
+                    }
+                    Err(msg) => {
+                        let _ = update_task_state(
+                            Path::new(&root_owned),
+                            &tid_owned,
+                            "failed",
+                            None,
+                            None,
+                            Some(json!({ "code": -32000, "message": msg })),
+                        );
+                    }
+                }
+            });
+
+            return json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "resultType": "task",
+                    "taskId": task_id,
+                    "state": "working",
+                    "ttlMs": 3600000,
+                    "pollIntervalMs": 250
+                }
+            });
+        }
+
+        let state_clone = self.clone();
+        let name_owned = name.to_string();
+        let args_owned = args.clone();
+        let res = tokio::task::spawn_blocking(move || {
+            state_clone.execute_tool_blocking(&name_owned, &args_owned)
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("tool worker panicked: {e}")));
+
+        match res {
+            Ok((result_val, _)) => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": result_val
+            }),
+            Err(msg) => rpc_err(id, -32602, &msg),
+        }
+    }
+
+    fn execute_tool_blocking(&self, name: &str, args: &Value) -> Result<(Value, Option<Value>), String> {
+        let project_root = args
+            .get("project_root")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "missing required argument `project_root`".to_string())?;
+        let root = PathBuf::from(project_root);
+
+        match name {
+            "doctor" => {
+                let run_probes = args
+                    .get("compile_probes")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let matrix = match &self.toolchain {
+                    Some(tc) => tc.doctor(run_probes),
+                    None => missing_toolchain_matrix(),
+                };
+                let summary = format!(
+                    "Blood: {} | wasm-ld: {} | probes_passed: {}",
+                    matrix.blood_version.as_deref().unwrap_or("missing"),
+                    matrix.wasm_ld_bin.as_deref().unwrap_or("missing"),
+                    matrix.all_probes_passed
+                );
+                Ok((
+                    json!({
+                        "resultType": "complete",
+                        "content": [{ "type": "text", "text": summary }],
+                        "structuredContent": matrix
+                    }),
+                    None,
+                ))
+            }
+            "analyze" => {
+                let lang = args.get("lang").and_then(|v| v.as_str()).and_then(|s| match s {
+                    "python" => Some(SourceLang::Python),
+                    "typescript" | "ts" => Some(SourceLang::TypeScript),
+                    "javascript" | "js" => Some(SourceLang::JavaScript),
+                    "go" => Some(SourceLang::Go),
+                    _ => None,
+                });
+                let report = analyze_project(&root, lang, None).map_err(|e| e.to_string())?;
+                let txt = format!(
+                    "Analyzed {} candidate units in `{}`.",
+                    report.units.len(),
+                    root.display()
+                );
+                Ok((
+                    json!({
+                        "resultType": "complete",
+                        "content": [{ "type": "text", "text": txt }],
+                        "structuredContent": report,
+                        "_meta": { "ui": { "resourceUri": COCKPIT_URI } }
+                    }),
+                    None,
+                ))
+            }
+            "record" => {
+                let slug = req_str(args, "unit_slug")?;
+                let cmd_vec: Option<Vec<String>> = args
+                    .get("from_tests_cmd")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect());
+                let max_cases = args.get("max_cases").and_then(|v| v.as_u64()).unwrap_or(1000) as usize;
+                let blood_ver = self
+                    .toolchain
+                    .as_ref()
+                    .map(|t| t.version.as_str())
+                    .unwrap_or("");
+                let res = record_unit(RecordOptions {
+                    project_root: &root,
+                    unit_slug: slug,
+                    from_tests_cmd: cmd_vec.as_deref(),
+                    inputs_jsonl: None,
+                    max_cases,
+                    float_tolerance: None,
+                    blood_version: blood_ver,
+                })
+                .map_err(|e| e.to_string())?;
+                Ok((
+                    json!({
+                        "resultType": "complete",
+                        "content": [{ "type": "text", "text": format!("Recorded {} cases and {} effects for `{}`.", res.cases_recorded, res.effects_recorded, res.unit_slug) }],
+                        "structuredContent": res
+                    }),
+                    None,
+                ))
+            }
+            "bridge" => {
+                let slug = req_str(args, "unit_slug")?;
+                let target = args.get("target").and_then(|v| v.as_str()).and_then(|s| match s {
+                    "native" => Some(BridgeTarget::Native),
+                    "wasm" => Some(BridgeTarget::Wasm),
+                    _ => None,
+                });
+                let with_verify = args.get("verify").and_then(|v| v.as_bool()).unwrap_or(false);
+                let res = scaffold_bridge(&root, slug, target, with_verify, self.toolchain.as_ref())
+                    .map_err(|e| e.to_string())?;
+                Ok((
+                    json!({
+                        "resultType": "complete",
+                        "content": [{ "type": "text", "text": format!("Bridged `{}` ({}). Edit `{}`.", res.unit_slug, res.target.as_str(), res.port_file) }],
+                        "structuredContent": res
+                    }),
+                    None,
+                ))
+            }
+            "gate" => {
+                let slug = req_str(args, "unit_slug")?;
+                let verify = args.get("verify").and_then(|v| v.as_bool()).unwrap_or(false);
+                let tc = self
+                    .toolchain
+                    .as_ref()
+                    .ok_or_else(|| "blood compiler not installed".to_string())?;
+                let report = run_gate(&root, slug, tc, verify, false).map_err(|e| e.to_string())?;
+                let ambiguous = report.failures.iter().find(|f| f.code == "E_SOURCE_DRIFT");
+                let input_req = ambiguous.map(|f| {
+                    json!({
+                        "resolve_drift": {
+                            "type": "decision",
+                            "prompt": format!("{} Choose whether to re-record from updated legacy source or abort.", f.message),
+                            "options": ["re_record", "abort"]
+                        }
+                    })
+                });
+                let txt = format!(
+                    "Gate `{}`: {} ({}/{} cases matched)",
+                    report.unit_slug,
+                    if report.passed { "PASS" } else { "FAIL" },
+                    report.cases_matched,
+                    report.cases_total
+                );
+                Ok((
+                    json!({
+                        "resultType": "complete",
+                        "content": [{ "type": "text", "text": txt }],
+                        "structuredContent": report,
+                        "_meta": { "ui": { "resourceUri": COCKPIT_URI } }
+                    }),
+                    input_req,
+                ))
+            }
+            "fuzz" => {
+                let slug = req_str(args, "unit_slug")?;
+                let iters = args.get("iterations").and_then(|v| v.as_u64()).unwrap_or(50) as usize;
+                let shrink = args.get("shrink").and_then(|v| v.as_bool()).unwrap_or(true);
+                let rep = run_fuzz(&root, slug, iters, shrink, true, 0, self.toolchain.as_ref())
+                    .map_err(|e| e.to_string())?;
+                Ok((
+                    json!({
+                        "resultType": "complete",
+                        "content": [{ "type": "text", "text": format!("Fuzzed `{}` ({} iters, {} divergences).", rep.unit_slug, rep.iterations, rep.divergences_found) }],
+                        "structuredContent": rep,
+                        "_meta": { "ui": { "resourceUri": COCKPIT_URI } }
+                    }),
+                    None,
+                ))
+            }
+            "bench" => {
+                let slug = req_str(args, "unit_slug")?;
+                let iters = args.get("iters").and_then(|v| v.as_u64()).unwrap_or(50);
+                let samples = args.get("samples").and_then(|v| v.as_u64()).unwrap_or(10) as usize;
+                let rep = run_bench(&root, slug, iters, samples).map_err(|e| e.to_string())?;
+                Ok((
+                    json!({
+                        "resultType": "complete",
+                        "content": [{ "type": "text", "text": format!("Bench `{}`: {}", rep.unit_slug, rep.verdict) }],
+                        "structuredContent": rep,
+                        "_meta": { "ui": { "resourceUri": COCKPIT_URI } }
+                    }),
+                    None,
+                ))
+            }
+            "lift" => {
+                let slug = req_str(args, "unit_slug")?;
+                let dry_run = args.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(true);
+                let res = run_lift(&root, slug, None, dry_run).map_err(|e| e.to_string())?;
+                Ok((
+                    json!({
+                        "resultType": "complete",
+                        "content": [{ "type": "text", "text": format!("Lift `{slug}` (dry_run={dry_run}): {res}") }],
+                        "structuredContent": res
+                    }),
+                    None,
+                ))
+            }
+            "cockpit" => {
+                let unit_slug = args.get("unit_slug").and_then(|v| v.as_str()).unwrap_or("");
+                let unit_info = if !unit_slug.is_empty() {
+                    load_unit_config(&root, unit_slug).ok()
+                } else {
+                    None
+                };
+                Ok((
+                    json!({
+                        "resultType": "complete",
+                        "content": [{ "type": "text", "text": "Opened blood-anything Migration Cockpit (`ui://blood-anything/cockpit`)." }],
+                        "structuredContent": { "project_root": project_root, "unit_slug": unit_slug, "unit": unit_info },
+                        "_meta": { "ui": { "resourceUri": COCKPIT_URI } }
+                    }),
+                    None,
+                ))
+            }
+            _ => Err(format!("unknown tool: {name}")),
+        }
+    }
+
+    fn handle_tasks_get(&self, id: Value, params: &Value) -> Value {
+        let task_id = params.get("taskId").and_then(|v| v.as_str()).unwrap_or("");
+        let root_param = params.get("project_root").and_then(|v| v.as_str());
+        let root_owned = root_param
+            .map(String::from)
+            .or_else(|| self.task_index.lock().unwrap().get(task_id).cloned());
+        match find_task(task_id, root_owned.as_deref()) {
+            Some(rec) => {
+                let mut obj = json!({
+                    "resultType": "complete",
+                    "taskId": rec.task_id,
+                    "state": rec.state,
+                    "ttlMs": rec.ttl_ms,
+                    "pollIntervalMs": rec.poll_interval_ms,
+                });
+                if let Some(ir) = rec.input_requests {
+                    obj["inputRequests"] = ir;
+                }
+                if let Some(r) = rec.result {
+                    obj["result"] = r;
+                }
+                if let Some(e) = rec.error {
+                    obj["error"] = e;
+                }
+                json!({ "jsonrpc": "2.0", "id": id, "result": obj })
+            }
+            None => rpc_err(id, -32602, &format!("task not found: {task_id}")),
+        }
+    }
+
+    async fn handle_tasks_update(&self, id: Value, params: &Value) -> Value {
+        let task_id = params.get("taskId").and_then(|v| v.as_str()).unwrap_or("");
+        let root_param = params.get("project_root").and_then(|v| v.as_str());
+        let root_owned = root_param
+            .map(String::from)
+            .or_else(|| self.task_index.lock().unwrap().get(task_id).cloned());
+        let Some(mut rec) = find_task(task_id, root_owned.as_deref()) else {
+            return rpc_err(id, -32602, &format!("task not found: {task_id}"));
+        };
+        if rec.state == "input_required" {
+            let responses = params.get("inputResponses").cloned().unwrap_or(json!({}));
+            let decision = responses
+                .get("resolve_drift")
+                .and_then(|v| v.as_str())
+                .unwrap_or("abort");
+            rec.input_requests = None;
+            if decision == "abort" {
+                rec.state = "cancelled".to_string();
+                if let Some(ref mut res) = rec.result {
+                    res["resolvedDecision"] = json!(decision);
+                }
+            } else if decision == "re_record" {
+                let slug = rec
+                    .result
+                    .as_ref()
+                    .and_then(|r| r.get("structuredContent"))
+                    .and_then(|s| s.get("unit_slug"))
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+                if let Some(unit_slug) = slug {
+                    let root_path = PathBuf::from(&rec.project_root);
+                    let blood_ver = self
+                        .toolchain
+                        .as_ref()
+                        .map(|t| t.version.clone())
+                        .unwrap_or_default();
+                    let rec_res = tokio::task::spawn_blocking(move || {
+                        record_unit(RecordOptions {
+                            project_root: &root_path,
+                            unit_slug: &unit_slug,
+                            from_tests_cmd: None,
+                            inputs_jsonl: None,
+                            max_cases: 1000,
+                            float_tolerance: None,
+                            blood_version: &blood_ver,
+                        })
+                        .map_err(|e| e.to_string())
+                    })
+                    .await
+                    .unwrap_or_else(|e| Err(format!("re-record worker panicked: {e}")));
+                    match rec_res {
+                        Ok(rr) => {
+                            rec.state = "completed".to_string();
+                            if let Some(ref mut res) = rec.result {
+                                res["resolvedDecision"] = json!("re_record");
+                                res["reRecorded"] = json!(true);
+                                res["casesRecorded"] = json!(rr.cases_recorded);
+                            }
+                        }
+                        Err(e) => {
+                            rec.state = "failed".to_string();
+                            rec.error = Some(json!({ "code": -32000, "message": e }));
+                        }
+                    }
+                } else {
+                    rec.state = "completed".to_string();
+                    if let Some(ref mut res) = rec.result {
+                        res["resolvedDecision"] = json!("re_record");
+                        res["reRecorded"] = json!(false);
+                    }
+                }
+            } else {
+                rec.state = "completed".to_string();
+                if let Some(ref mut res) = rec.result {
+                    res["resolvedDecision"] = json!(decision);
+                }
+            }
+            let _ = save_task(Path::new(&rec.project_root), &rec);
+        }
+        json!({ "jsonrpc": "2.0", "id": id, "result": {} })
+    }
+
+    fn handle_tasks_cancel(&self, id: Value, params: &Value) -> Value {
+        let task_id = params.get("taskId").and_then(|v| v.as_str()).unwrap_or("");
+        if let Some(tok) = self.cancel_tokens.lock().unwrap().get(task_id) {
+            tok.cancel();
+        }
+        let root_param = params.get("project_root").and_then(|v| v.as_str());
+        let root_owned = root_param
+            .map(String::from)
+            .or_else(|| self.task_index.lock().unwrap().get(task_id).cloned());
+        if let Some(mut rec) = find_task(task_id, root_owned.as_deref())
+            && !matches!(rec.state.as_str(), "completed" | "failed" | "cancelled")
+        {
+            rec.state = "cancelled".to_string();
+            let _ = save_task(Path::new(&rec.project_root), &rec);
+        }
+        json!({ "jsonrpc": "2.0", "id": id, "result": {} })
+    }
+}
+
+pub async fn run_stdio(state: McpServerState) -> std::io::Result<()> {
+    let stdin = tokio::io::stdin();
+    let mut stdout = tokio::io::stdout();
+    let mut lines = BufReader::new(stdin).lines();
+    while let Some(line) = lines.next_line().await? {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let req: Value = match serde_json::from_str(trimmed) {
+            Ok(v) => v,
+            Err(e) => {
+                let err = rpc_err(Value::Null, -32700, &format!("parse error: {e}"));
+                let out = format!("{}\n", serde_json::to_string(&err).unwrap());
+                stdout.write_all(out.as_bytes()).await?;
+                stdout.flush().await?;
+                continue;
+            }
+        };
+        if let Some(resp) = state.handle_rpc(req).await {
+            let out = format!("{}\n", serde_json::to_string(&resp).unwrap());
+            stdout.write_all(out.as_bytes()).await?;
+            stdout.flush().await?;
+        }
+    }
+    Ok(())
+}
+
+pub async fn run_http(state: McpServerState, addr: SocketAddr) -> std::io::Result<()> {
+    let app = Router::new()
+        .route("/mcp", post(http_mcp_handler))
+        .layer(CorsLayer::permissive())
+        .with_state(state);
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(listener, app).await
+}
+
+async fn http_mcp_handler(
+    State(state): State<McpServerState>,
+    _headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> impl IntoResponse {
+    match state.handle_rpc(payload).await {
+        Some(resp) => (StatusCode::OK, Json(resp)),
+        None => (StatusCode::ACCEPTED, Json(json!({}))),
+    }
+}
+
+fn tool_definitions() -> Vec<Value> {
+    let root_prop = json!({
+        "project_root": { "type": "string", "description": "Explicit absolute path to target repository (replaces deprecated MCP roots)." }
+    });
+    let mut unit_props = root_prop.clone();
+    unit_props["unit_slug"] = json!({ "type": "string", "description": "Migrated unit slug." });
+
+    vec![
+        json!({
+            "name": "doctor",
+            "description": "Probe local Blood alpha toolchain and capability matrix.",
+            "inputSchema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                    "project_root": { "type": "string" },
+                    "compile_probes": { "type": "boolean" }
+                },
+                "required": ["project_root"]
+            }
+        }),
+        json!({
+            "name": "analyze",
+            "description": "Rank candidate functions for porting to Blood.",
+            "inputSchema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                    "project_root": { "type": "string" },
+                    "lang": { "type": "string", "enum": ["python", "typescript", "javascript", "go"] }
+                },
+                "required": ["project_root"]
+            },
+            "_meta": {
+                "ui": {
+                    "resourceUri": COCKPIT_URI,
+                    "csp": { "connectDomains": [], "resourceDomains": [] }
+                }
+            }
+        }),
+        json!({
+            "name": "record",
+            "description": "Record legacy tests, outputs, errors, and effect traces locked in manifest.lock.",
+            "inputSchema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                    "project_root": { "type": "string" },
+                    "unit_slug": { "type": "string" },
+                    "from_tests_cmd": { "type": "array", "items": { "type": "string" } },
+                    "max_cases": { "type": "integer" }
+                },
+                "required": ["project_root", "unit_slug"]
+            }
+        }),
+        json!({
+            "name": "bridge",
+            "description": "Scaffold Blood package, hash-locked ABI shim, and provide {} test harness.",
+            "inputSchema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                    "project_root": { "type": "string" },
+                    "unit_slug": { "type": "string" },
+                    "target": { "type": "string", "enum": ["native", "wasm"] },
+                    "verify": { "type": "boolean" }
+                },
+                "required": ["project_root", "unit_slug"]
+            }
+        }),
+        json!({
+            "name": "gate",
+            "description": "Run 5-stage deterministic parity, anti-cheat, compiler, and verify.spec gate.",
+            "inputSchema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                    "project_root": { "type": "string" },
+                    "unit_slug": { "type": "string" },
+                    "verify": { "type": "boolean" }
+                },
+                "required": ["project_root", "unit_slug"]
+            },
+            "_meta": {
+                "ui": {
+                    "resourceUri": COCKPIT_URI,
+                    "csp": { "connectDomains": [], "resourceDomains": [] }
+                }
+            }
+        }),
+        json!({
+            "name": "fuzz",
+            "description": "Differential fuzzer with minimal shrunk counterexamples.",
+            "inputSchema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                    "project_root": { "type": "string" },
+                    "unit_slug": { "type": "string" },
+                    "iterations": { "type": "integer" },
+                    "shrink": { "type": "boolean" }
+                },
+                "required": ["project_root", "unit_slug"]
+            }
+        }),
+        json!({
+            "name": "bench",
+            "description": "ABBA interleaved latency & Wasm size benchmark with 10x linearity check.",
+            "inputSchema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                    "project_root": { "type": "string" },
+                    "unit_slug": { "type": "string" },
+                    "iters": { "type": "integer" },
+                    "samples": { "type": "integer" }
+                },
+                "required": ["project_root", "unit_slug"]
+            },
+            "_meta": {
+                "ui": {
+                    "resourceUri": COCKPIT_URI,
+                    "csp": { "connectDomains": [], "resourceDomains": [] }
+                }
+            }
+        }),
+        json!({
+            "name": "lift",
+            "description": "Lift verified unit (remove legacy path once GateReceipt passes & fallback==0%).",
+            "inputSchema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                    "project_root": { "type": "string" },
+                    "unit_slug": { "type": "string" },
+                    "dry_run": { "type": "boolean" }
+                },
+                "required": ["project_root", "unit_slug"]
+            }
+        }),
+        json!({
+            "name": "cockpit",
+            "description": "Open the interactive blood-anything Migration Cockpit UI.",
+            "inputSchema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": unit_props,
+                "required": ["project_root"]
+            },
+            "_meta": {
+                "ui": {
+                    "resourceUri": COCKPIT_URI,
+                    "csp": { "connectDomains": [], "resourceDomains": [] }
+                }
+            }
+        }),
+    ]
+}
+
+fn make_skill_file(uri: &str, mime: &str, content: String) -> SkillFileEntry {
+    let sha256 = sha256_bytes(content.as_bytes());
+    let size = content.len();
+    SkillFileEntry {
+        uri: uri.to_string(),
+        mime_type: mime.to_string(),
+        sha256,
+        size,
+        content,
+    }
+}
+
+fn serialize_skill_entry(s: &SkillBundle) -> Value {
+    let resources: Vec<Value> = s
+        .files
+        .iter()
+        .map(|f| {
+            json!({
+                "uri": f.uri,
+                "mimeType": f.mime_type,
+                "sha256": f.sha256,
+                "size": f.size
+            })
+        })
+        .collect();
+    json!({
+        "uri": s.uri,
+        "frontmatter": s.frontmatter,
+        "resources": resources
+    })
+}
+
+fn rpc_err(id: Value, code: i32, message: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": { "code": code, "message": message }
+    })
+}
+
+fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
+    args.get(key)
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| format!("missing required argument `{key}`"))
+}
+
+fn task_index_path() -> PathBuf {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("blood-anything").join("tasks-index.json")
+}
+
+fn load_task_index() -> HashMap<String, String> {
+    let p = task_index_path();
+    let Ok(txt) = read_to_string(&p) else {
+        return HashMap::new();
+    };
+    serde_json::from_str(&txt).unwrap_or_default()
+}
+
+fn save_task_index(idx: &HashMap<String, String>) {
+    let p = task_index_path();
+    if let Ok(txt) = serde_json::to_string_pretty(idx) {
+        let _ = write_atomic(&p, txt.as_bytes());
+    }
+}
+
+fn save_task(project_root: &Path, rec: &TaskRecord) -> Result<(), String> {
+    let p = tasks_dir(project_root).join(format!("{}.json", rec.task_id));
+    let txt = serde_json::to_string_pretty(rec).map_err(|e| e.to_string())?;
+    write_atomic(&p, txt.as_bytes()).map_err(|e| e.to_string())
+}
+
+fn find_task(task_id: &str, project_root: Option<&str>) -> Option<TaskRecord> {
+    let root = project_root?;
+    let p = tasks_dir(Path::new(root)).join(format!("{task_id}.json"));
+    let txt = read_to_string(&p).ok()?;
+    serde_json::from_str(&txt).ok()
+}
+
+fn update_task_state(
+    project_root: &Path,
+    task_id: &str,
+    state: &str,
+    input_requests: Option<Value>,
+    result: Option<Value>,
+    error: Option<Value>,
+) -> Result<(), String> {
+    let p = tasks_dir(project_root).join(format!("{task_id}.json"));
+    let mut rec: TaskRecord = serde_json::from_str(&read_to_string(&p).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    rec.state = state.to_string();
+    rec.input_requests = input_requests;
+    rec.result = result;
+    rec.error = error;
+    save_task(project_root, &rec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn discover_and_skills_manifest_digests_verify() {
+        let state = McpServerState::new(None);
+        let resp = state
+            .handle_rpc(json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "server/discover",
+                "params": {
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                    }
+                }
+            }))
+            .await
+            .unwrap();
+        assert_eq!(resp["result"]["supportedVersions"][0], "2026-07-28");
+        assert!(resp["result"]["capabilities"]["extensions"]["io.modelcontextprotocol/tasks"].is_object());
+        assert!(resp["result"]["capabilities"]["extensions"]["io.modelcontextprotocol/ui"].is_object());
+        assert!(resp["result"]["capabilities"]["extensions"]["io.modelcontextprotocol/skills"].is_object());
+
+        // Verify skills/list SHA-256 digests match resources/read bytes exactly
+        let sl = state
+            .handle_rpc(json!({ "jsonrpc": "2.0", "id": 2, "method": "skills/list", "params": {} }))
+            .await
+            .unwrap();
+        let skills = sl["result"]["skills"].as_array().unwrap();
+        assert!(skills.len() >= 4);
+        for sk in skills {
+            for r in sk["resources"].as_array().unwrap() {
+                let uri = r["uri"].as_str().unwrap();
+                let want_sha = r["sha256"].as_str().unwrap();
+                let want_size = r["size"].as_u64().unwrap() as usize;
+                let rr = state
+                    .handle_rpc(json!({
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "resources/read",
+                        "params": { "uri": uri }
+                    }))
+                    .await
+                    .unwrap();
+                let text = rr["result"]["contents"][0]["text"].as_str().unwrap();
+                assert_eq!(text.len(), want_size);
+                assert_eq!(sha256_bytes(text.as_bytes()), want_sha);
+            }
+        }
+
+        // Verify SEP-2164 missing resource code == -32602
+        let missing = state
+            .handle_rpc(json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "resources/read",
+                "params": { "uri": "skill://does-not-exist" }
+            }))
+            .await
+            .unwrap();
+        assert_eq!(missing["error"]["code"], -32602);
+    }
+
+    #[tokio::test]
+    async fn cockpit_ui_resource_served_with_profile_mime() {
+        let state = McpServerState::new(None);
+        let rr = state
+            .handle_rpc(json!({
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "resources/read",
+                "params": { "uri": COCKPIT_URI }
+            }))
+            .await
+            .unwrap();
+        assert_eq!(rr["result"]["contents"][0]["mimeType"], COCKPIT_MIME);
+        assert!(rr["result"]["contents"][0]["text"].as_str().unwrap().contains("blood-anything Cockpit"));
+    }
+}

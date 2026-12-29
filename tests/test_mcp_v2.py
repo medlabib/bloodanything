@@ -1,0 +1,291 @@
+"""End-to-end MCP 2.0 (2026-07-28) integration tests for `blood-anything mcp`."""
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+
+BIN = "/home/antigravity/blood-anything/target/debug/blood-anything"
+PYEX = "/home/antigravity/blood-anything/examples/py-json-normalizer"
+META_2026 = {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientInfo": {"name": "pytest-client", "version": "1.0.0"},
+    "io.modelcontextprotocol/clientCapabilities": {
+        "extensions": {
+            "io.modelcontextprotocol/tasks": {},
+            "io.modelcontextprotocol/ui": {"mimeTypes": ["text/html;profile=mcp-app"]},
+            "io.modelcontextprotocol/skills": {},
+        }
+    },
+}
+
+
+def _stdio_exchange(requests: list[dict]) -> list[dict]:
+    payload = "\n".join(json.dumps(r) for r in requests) + "\n"
+    proc = subprocess.run(
+        [BIN, "mcp", "--stdio"],
+        input=payload,
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=True,
+    )
+    return [json.loads(line) for line in proc.stdout.strip().splitlines() if line.strip()]
+
+
+def test_stdio_discover_skills_and_cockpit_with_live_blood_guide():
+    resps = _stdio_exchange(
+        [
+            {"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {"_meta": META_2026}},
+            {"jsonrpc": "2.0", "id": 2, "method": "skills/list", "params": {"_meta": META_2026}},
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "resources/read",
+                "params": {"_meta": META_2026, "uri": "ui://blood-anything/cockpit"},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "resources/read",
+                "params": {"_meta": META_2026, "uri": "skill://missing"},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/list",
+                "params": {"_meta": META_2026},
+            },
+        ]
+    )
+    assert len(resps) == 5
+
+    # 1. Stateless server/discover
+    disc = resps[0]["result"]
+    assert disc["supportedVersions"] == ["2026-07-28"]
+    exts = disc["capabilities"]["extensions"]
+    assert "io.modelcontextprotocol/tasks" in exts
+    assert "io.modelcontextprotocol/ui" in exts
+    assert exts["io.modelcontextprotocol/skills"]["directoryRead"] is True
+
+    # 2. Dynamic skills with live blood guide cards & SHA-256 verification
+    skills = resps[1]["result"]["skills"]
+    assert len(skills) == 4
+    core = skills[0]
+    assert core["frontmatter"]["bloodVersion"] == "0.0.26"
+    guide_uris = [r["uri"] for r in core["resources"] if "blood-guide-" in r["uri"]]
+    assert len(guide_uris) >= 6, guide_uris
+
+    # Verify every single skill resource digest via resources/read
+    read_reqs = [
+        {
+            "jsonrpc": "2.0",
+            "id": 100 + i,
+            "method": "resources/read",
+            "params": {"_meta": META_2026, "uri": r["uri"]},
+        }
+        for i, r in enumerate(core["resources"])
+    ]
+    read_resps = _stdio_exchange(read_reqs)
+    for meta, rr in zip(core["resources"], read_resps):
+        text = rr["result"]["contents"][0]["text"]
+        assert len(text.encode("utf-8")) == meta["size"], meta["uri"]
+        assert hashlib.sha256(text.encode("utf-8")).hexdigest() == meta["sha256"], meta["uri"]
+
+    # 3. MCP App ui:// resource
+    ui_content = resps[2]["result"]["contents"][0]
+    assert ui_content["mimeType"] == "text/html;profile=mcp-app"
+    assert "ui/initialize" in ui_content["text"]
+
+    # 4. SEP-2164 missing resource error code == -32602
+    assert resps[3]["error"]["code"] == -32602
+
+    # 5. JSON Schema 2020-12 & explicit project_root
+    tools = resps[4]["result"]["tools"]
+    names = {t["name"] for t in tools}
+    assert {"doctor", "analyze", "record", "bridge", "gate", "fuzz", "bench", "lift", "cockpit"} == names
+    for t in tools:
+        assert "project_root" in t["inputSchema"]["required"]
+
+
+def test_http_stateless_tasks_extension_end_to_end():
+    port = 18789
+    proc = subprocess.Popen(
+        [BIN, "mcp", "--http", f"127.0.0.1:{port}"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        url = f"http://127.0.0.1:{port}/mcp"
+
+        def post(body: dict) -> dict:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(body).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return json.loads(r.read().decode("utf-8"))
+
+        # Wait until bound
+        for _ in range(30):
+            try:
+                disc = post({"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {"_meta": META_2026}})
+                assert disc["result"]["resultType"] == "complete"
+                break
+            except Exception:
+                time.sleep(0.1)
+        else:
+            raise AssertionError("HTTP MCP server did not bind")
+
+        # Async task creation via `tools/call` on `gate`
+        created = post(
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "_meta": META_2026,
+                    "name": "gate",
+                    "arguments": {
+                        "project_root": PYEX,
+                        "unit_slug": "normalizer_py_normalize_record",
+                    },
+                },
+            }
+        )
+        assert created["result"]["resultType"] == "task"
+        task_id = created["result"]["taskId"]
+        assert task_id.startswith("ba_task_")
+
+        # Poll `tasks/get` until completed
+        final = None
+        for _ in range(80):
+            st = post(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tasks/get",
+                    "params": {"_meta": META_2026, "taskId": task_id},
+                }
+            )
+            state = st["result"]["state"]
+            if state in ("completed", "failed", "input_required", "cancelled"):
+                final = st["result"]
+                break
+            time.sleep(0.25)
+
+        assert final is not None and final["state"] == "completed", final
+        assert final["result"]["structuredContent"]["passed"] is True
+        assert final["result"]["_meta"]["ui"]["resourceUri"] == "ui://blood-anything/cockpit"
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
+
+
+def test_http_tasks_input_required_and_update():
+    import shutil
+    import tempfile
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="ba_mcp_drift_"))
+    port = 18791
+    proc = subprocess.Popen(
+        [BIN, "mcp", "--http", f"127.0.0.1:{port}"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        proj = tmp_dir / "py_proj"
+        shutil.copytree(PYEX, proj)
+        # Induce upstream source drift so `gate` pauses in `input_required`
+        src_file = proj / "normalizer.py"
+        src_file.write_text(src_file.read_text() + "\n# simulated upstream drift\n")
+
+        url = f"http://127.0.0.1:{port}/mcp"
+
+        def post(body: dict) -> dict:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(body).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return json.loads(r.read().decode("utf-8"))
+
+        for _ in range(30):
+            try:
+                post({"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {"_meta": META_2026}})
+                break
+            except Exception:
+                time.sleep(0.1)
+
+        created = post(
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "_meta": META_2026,
+                    "name": "gate",
+                    "arguments": {
+                        "project_root": str(proj),
+                        "unit_slug": "normalizer_py_normalize_record",
+                    },
+                },
+            }
+        )
+        assert created["result"]["resultType"] == "task"
+        task_id = created["result"]["taskId"]
+
+        paused = None
+        for _ in range(80):
+            st = post(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 3,
+                    "method": "tasks/get",
+                    "params": {"_meta": META_2026, "taskId": task_id, "project_root": str(proj)},
+                }
+            )
+            if st["result"]["state"] == "input_required":
+                paused = st["result"]
+                break
+            time.sleep(0.2)
+
+        assert paused is not None, "expected gate task to pause in input_required on source drift"
+        assert "resolve_drift" in paused["inputRequests"]
+
+        # Resume with tasks/update
+        post(
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tasks/update",
+                "params": {
+                    "_meta": META_2026,
+                    "taskId": task_id,
+                    "project_root": str(proj),
+                    "inputResponses": {"resolve_drift": "re_record"},
+                },
+            }
+        )
+        done = post(
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tasks/get",
+                "params": {"_meta": META_2026, "taskId": task_id, "project_root": str(proj)},
+            }
+        )["result"]
+        assert done["state"] == "completed"
+        assert done["result"]["resolvedDecision"] == "re_record"
+    finally:
+        proc.terminate()
+        proc.wait(timeout=5)
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+

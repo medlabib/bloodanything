@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "project_root": "/home/antigravity/blood-anything/examples/ts-markdown-parser",
+  "lang": "typescript",
+  "profiled": false,
+  "profile_command": null,
+  "units": [
+    {
+      "unit_id": "parser.ts::renderMarkdown",
+      "slug": "parser_ts_rendermarkdown",
+      "lang": "typescript",
+      "file": "parser.ts",
+      "symbol": "renderMarkdown",
+      "start_line": 4,
+      "end_line": 29,
+      "loc": 26,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }",
+        "captures Clock effect via provide { std.sys.Clock.Fixed }"
+      ],
+      "detected_effects": [
+        "fs",
+        "clock"
+      ],
+      "internal_callees": [
+        "Date.now",
+        "JSON.parse",
+        "escapeHtml",
+        "fs.readFileSync",
+        "line.slice",
+        "line.slice(2).trim",
+        "line.slice(3).trim",
+        "line.startsWith",
+        "markdown.split",
+        "parts.join",
+        "parts.push",
+        "rawLine.trim"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 24.96,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "renderMarkdown",
+          "start_line": 4,
+          "end_line": 29,
+          "params": [
+            {
+              "name": "markdown",
+              "source_type": "string",
+              "blood_type": "str"
+            },
+            {
+              "name": "configPath",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "string",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs",
+            "clock"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "parser.ts::escapeHtml",
+      "slug": "parser_ts_escapehtml",
+      "lang": "typescript",
+      "file": "parser.ts",
+      "symbol": "escapeHtml",
+      "start_line": 31,
+      "end_line": 36,
+      "loc": 6,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "s\n    .replaceAll",
+        "s\n    .replaceAll(\"&\", \"&amp;\")\n    .replaceAll"
+      ],
+      "external_imports": [
+        "import fs from \"node:fs\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.8,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "escapeHtml",
+          "start_line": 31,
+          "end_line": 36,
+          "params": [
+            {
+              "name": "s",
+              "source_type": "string",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "string",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    }
+  ]
+}

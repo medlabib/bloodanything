@@ -1,0 +1,108 @@
+// Port of `parser.ts::renderMarkdown` (examples/ts-markdown-parser/parser.ts)
+// Edit ONLY this file (`port.blood`). Run `blood-anything gate` to verify.
+namespace ba.parser_ts_rendermarkdown;
+
+@derive(Eq, Show)
+pub struct PortError {
+    pub error_type: str
+    pub message: str
+}
+
+fn escape_html(s: str) -> str {
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+}
+
+fn json_quote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(
+        mut b,
+        s,
+        std.json.PutStrOptions { escape_del: false, escape_non_ascii: false },
+    )
+    b.to_str() ?? "\"\""
+}
+
+pub fn dispatch(fn_name: str, args_json: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { PortError } {
+    if fn_name == "renderMarkdown" {
+        return port_rendermarkdown(args_json)?
+    }
+    fail PortError { error_type: "UnknownFunction", message: "unknown function: $fn_name" }
+}
+
+fn port_rendermarkdown(args_json: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { PortError } {
+    let args_val = try {
+        std.json.Value.parse(args_json)?
+    } catch {
+        _ => fail PortError { error_type: "Error", message: "invalid args" }
+    }
+    let markdown = match args_val.at_view(0u64) {
+        .Some(v) => v.as_str() ?? "",
+        .None => fail PortError { error_type: "Error", message: "missing markdown arg" },
+    }
+    let config_path = match args_val.at_view(1u64) {
+        .Some(v) => v.as_str() ?? "",
+        .None => fail PortError { error_type: "Error", message: "missing configPath arg" },
+    }
+
+    let cfg_raw = try {
+        std.sys.Fs.read_text(config_path)?
+    } catch {
+        _ => fail PortError { error_type: "Error", message: "ENOENT: $config_path" }
+    }
+    let cfg = try {
+        std.json.Value.parse(cfg_raw)?
+    } catch {
+        _ => fail PortError { error_type: "SyntaxError", message: "invalid config JSON" }
+    }
+
+    let wrap = match cfg.get_view("wrap") {
+        .Some(v) => v.as_bool() ?? false,
+        .None => false,
+    }
+    let prefix_str = match cfg.get_view("prefix") {
+        .Some(v) => v.as_str() ?? "",
+        .None => "",
+    }
+    let ts = std.sys.Clock.now()
+
+    let out = std.bytes.Bytes.new()
+    if wrap {
+        if ts > 0u64 {
+            out.push_str("<article data-ts=\"set\">")
+        } else {
+            out.push_str("<article data-ts=\"zero\">")
+        }
+    }
+    if !prefix_str.is_empty() {
+        out.push_str(prefix_str)
+        out.push_str(":")
+    }
+
+    let lines = markdown.split("\n")
+    for i: u64 in 0..lines.len() {
+        let line = lines[i].trim()
+        if line.is_empty() {
+            continue
+        }
+        if line.starts_with("# ") {
+            let inner = line[2u64..line.len()].trim()
+            out.push_str("<h1>")
+            out.push_str(escape_html(inner))
+            out.push_str("</h1>")
+        } else if line.starts_with("## ") {
+            let inner = line[3u64..line.len()].trim()
+            out.push_str("<h2>")
+            out.push_str(escape_html(inner))
+            out.push_str("</h2>")
+        } else {
+            out.push_str("<p>")
+            out.push_str(escape_html(line))
+            out.push_str("</p>")
+        }
+    }
+
+    if wrap {
+        out.push_str("</article>")
+    }
+    json_quote(out.to_str() ?? "")
+}

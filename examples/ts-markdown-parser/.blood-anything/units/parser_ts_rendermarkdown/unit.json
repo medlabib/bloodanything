@@ -1,0 +1,45 @@
+{
+  "unit_id": "parser.ts::renderMarkdown",
+  "slug": "parser_ts_rendermarkdown",
+  "lang": "typescript",
+  "source_file": "parser.ts",
+  "symbol": "renderMarkdown",
+  "target": "wasm",
+  "functions": [
+    {
+      "name": "renderMarkdown",
+      "start_line": 4,
+      "end_line": 29,
+      "params": [
+        {
+          "name": "markdown",
+          "source_type": "string",
+          "blood_type": "str"
+        },
+        {
+          "name": "configPath",
+          "source_type": "string",
+          "blood_type": "str"
+        }
+      ],
+      "return_source_type": "string",
+      "return_blood_type": "str",
+      "is_async": false,
+      "is_method": false,
+      "class_name": null,
+      "detected_effects": [
+        "fs",
+        "clock"
+      ],
+      "can_throw": false
+    }
+  ],
+  "detected_effects": [
+    "fs",
+    "clock"
+  ],
+  "legacy_loc": 26,
+  "bridge_artifact": "blood/parser_ts_rendermarkdown/ba_parser_ts_rendermarkdown.wasm",
+  "wrapper_file": "blood/parser_ts_rendermarkdown/ba_parser_ts_rendermarkdown_wasm.mjs",
+  "is_stateful": false
+}

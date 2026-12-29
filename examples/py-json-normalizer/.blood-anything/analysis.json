@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "project_root": "/home/antigravity/blood-anything/examples/py-json-normalizer",
+  "lang": "python",
+  "profiled": true,
+  "profile_command": "python3 -m pytest -q",
+  "units": [
+    {
+      "unit_id": "normalizer.py::normalize_record",
+      "slug": "normalizer_py_normalize_record",
+      "lang": "python",
+      "file": "normalizer.py",
+      "symbol": "normalize_record",
+      "start_line": 7,
+      "end_line": 37,
+      "loc": 31,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "data.items",
+        "int",
+        "isinstance",
+        "json.dumps",
+        "json.loads",
+        "len",
+        "out.get",
+        "str",
+        "str(k).strip",
+        "str(k).strip().lower",
+        "sv.isdigit",
+        "v.strip"
+      ],
+      "external_imports": [
+        "import json"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 154461,
+      "call_count": 6,
+      "batch_recommended": false,
+      "score": 123.56880000000001,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "normalize_record",
+          "start_line": 7,
+          "end_line": 37,
+          "params": [
+            {
+              "name": "raw_json",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    }
+  ]
+}

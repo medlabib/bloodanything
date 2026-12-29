@@ -1,0 +1,28 @@
+{
+  "unit_id": "limiter.go::SimulateBucket",
+  "slug": "limiter_go_simulatebucket",
+  "lang": "go",
+  "source_file": "limiter.go",
+  "symbol": "SimulateBucket",
+  "target": "native",
+  "functions": [
+    {
+      "name": "SimulateBucket",
+      "start_line": 47,
+      "end_line": 65,
+      "params": [],
+      "return_source_type": "[]int64",
+      "return_blood_type": "std.json.Value",
+      "is_async": false,
+      "is_method": false,
+      "class_name": null,
+      "detected_effects": [],
+      "can_throw": false
+    }
+  ],
+  "detected_effects": [],
+  "legacy_loc": 19,
+  "bridge_artifact": "blood/limiter_go_simulatebucket/libba_limiter_go_simulatebucket.so",
+  "wrapper_file": "blood/limiter_go_simulatebucket/ba_limiter_go_simulatebucket_cgo.go",
+  "is_stateful": false
+}

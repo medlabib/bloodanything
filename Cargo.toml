@@ -1,0 +1,57 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/core-types",
+    "crates/blood-toolchain",
+    "crates/blood-syntax",
+    "crates/blood-codegen",
+    "crates/analyzer",
+    "crates/recorder",
+    "crates/bridge",
+    "crates/gate",
+    "crates/fuzzer",
+    "crates/mcp-server",
+    "crates/cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "1"
+axum = "0.8"
+blake3 = "1"
+clap = { version = "4.5", features = ["derive", "env"] }
+flate2 = "1"
+hdrhistogram = "7"
+hex = "0.4"
+libloading = "0.8"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+tower-http = { version = "0.6", features = ["cors"] }
+tree-sitter = "0.24"
+tree-sitter-go = "0.23"
+tree-sitter-python = "0.23"
+tree-sitter-typescript = "0.23"
+uuid = { version = "1", features = ["v4"] }
+walkdir = "2"
+
+# Internal workspace crates
+blood-anything-core = { path = "crates/core-types" }
+blood-anything-toolchain = { path = "crates/blood-toolchain" }
+blood-anything-syntax = { path = "crates/blood-syntax" }
+blood-anything-codegen = { path = "crates/blood-codegen" }
+blood-anything-analyzer = { path = "crates/analyzer" }
+blood-anything-recorder = { path = "crates/recorder" }
+blood-anything-bridge = { path = "crates/bridge" }
+blood-anything-gate = { path = "crates/gate" }
+blood-anything-fuzzer = { path = "crates/fuzzer" }
+blood-anything-mcp = { path = "crates/mcp-server" }

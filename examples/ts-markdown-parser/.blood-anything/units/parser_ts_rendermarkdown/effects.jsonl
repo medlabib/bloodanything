@@ -1,0 +1,8 @@
+{"effect":"fs_read","path":"cfg_wrap.json","ok":true,"value":"txt:{\"wrap\":true,\"prefix\":\"doc\"}\n"}
+{"effect":"clock_now_ns","ns":1798550192320000000}
+{"effect":"fs_read","path":"cfg_plain.json","ok":true,"value":"txt:{\"wrap\":false,\"prefix\":\"note\"}\n"}
+{"effect":"clock_now_ns","ns":1798550192320000000}
+{"effect":"fs_read","path":"cfg_plain.json","ok":true,"value":"txt:{\"wrap\":false,\"prefix\":\"note\"}\n"}
+{"effect":"clock_now_ns","ns":1798550192320000000}
+{"effect":"fs_read","path":"cfg_wrap.json","ok":true,"value":"txt:{\"wrap\":true,\"prefix\":\"doc\"}\n"}
+{"effect":"clock_now_ns","ns":1798550192320000000}

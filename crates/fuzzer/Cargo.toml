@@ -1,0 +1,17 @@
+[package]
+name = "blood-anything-fuzzer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+blood-anything-core.workspace = true
+blood-anything-gate.workspace = true
+blood-anything-recorder.workspace = true
+blood-anything-toolchain.workspace = true
+flate2.workspace = true
+hdrhistogram.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true

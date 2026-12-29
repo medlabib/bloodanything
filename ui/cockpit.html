@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>blood-anything — Migration Cockpit</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #171a21;
+      --border: #2a2f3a;
+      --fg: #e8ecf1;
+      --muted: #8b95a7;
+      --accent: #ef4444;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 16px;
+      background: var(--bg); color: var(--fg);
+      font-family: var(--sans); font-size: 13px;
+    }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 14px;
+    }
+    h1 { font-size: 16px; margin: 0; display: flex; align-items: center; gap: 8px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); display: inline-block; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+    button.tab {
+      background: var(--card); color: var(--muted); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 12px;
+    }
+    button.tab.active { color: var(--fg); border-color: var(--accent); background: #23181b; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px; margin-bottom: 10px;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+    .badge {
+      display: inline-block; padding: 2px 6px; border-radius: 4px;
+      font-family: var(--mono); font-size: 11px; border: 1px solid var(--border);
+    }
+    .badge.ok { color: var(--ok); border-color: #14532d; background: #0b2416; }
+    .badge.warn { color: var(--warn); border-color: #78350f; background: #291708; }
+    .badge.err { color: var(--accent); border-color: #7f1d1d; background: #281010; }
+    pre {
+      background: #0b0d11; border: 1px solid var(--border); padding: 10px;
+      border-radius: 6px; overflow: auto; font-family: var(--mono); font-size: 11px; margin: 6px 0 0;
+    }
+    .bar-wrap { height: 14px; background: #0b0d11; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+    .bar { height: 100%; background: var(--accent); }
+    .bar.ok { background: var(--ok); }
+    button.action {
+      background: var(--accent); color: #fff; border: none; border-radius: 6px;
+      padding: 7px 14px; cursor: pointer; font-weight: 600; font-size: 12px;
+    }
+    button.action:disabled { opacity: 0.4; cursor: not-allowed; }
+    .row { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1><span class="dot"></span> blood-anything Cockpit</h1>
+    <span id="status" class="badge">MCP 2026-07-28</span>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="hotpaths">Hot-Paths &amp; ROI</button>
+    <button class="tab" data-tab="diff">Equivalence &amp; Anti-Cheat</button>
+    <button class="tab" data-tab="bench">Latency &amp; Wasm Size</button>
+    <button class="tab" data-tab="lift">State Model &amp; Lift</button>
+  </div>
+
+  <section id="hotpaths" class="panel active">
+    <div class="card">
+      <div class="row"><strong>Candidate Units</strong><span id="unit-count" class="muted">0 units</span></div>
+      <table>
+        <thead><tr><th>Unit</th><th>Lang</th><th>Target</th><th>Suitability</th><th>Score</th></tr></thead>
+        <tbody id="units-tbody"><tr><td colspan="5" class="muted">Waiting for tool result...</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="diff" class="panel">
+    <div class="card">
+      <strong>Gate Verification Checks</strong>
+      <div id="checks-grid" style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;"></div>
+    </div>
+    <div class="card">
+      <strong>Shrunk Counterexample / Mismatches</strong>
+      <pre id="diff-json">No mismatches recorded.</pre>
+    </div>
+  </section>
+
+  <section id="bench" class="panel">
+    <div class="card">
+      <strong>ABBA Latency (p50) &amp; 10x Linearity</strong>
+      <div id="bench-bars" style="margin-top:8px;" class="muted">Run <code>bench</code> to populate latency ledger.</div>
+    </div>
+    <div class="card">
+      <strong>WebAssembly Size Ledger</strong>
+      <div id="wasm-size" style="margin-top:6px;" class="muted">Native target or not yet measured.</div>
+    </div>
+  </section>
+
+  <section id="lift" class="panel">
+    <div class="card">
+      <strong>Finite-State Model (<code>verify.spec</code>)</strong>
+      <pre id="statechart">Run `gate --verify` to render stateDiagram-v2.</pre>
+    </div>
+    <div class="card row">
+      <div>
+        <strong>Lift &amp; Delete Legacy</strong>
+        <div class="muted">Enabled only after passing gate receipt and 0% fallback rate.</div>
+      </div>
+      <button id="lift-btn" class="action" disabled>Lift Unit</button>
+    </div>
+  </section>
+
+  <script>
+    (() => {
+      let rpcId = 1;
+      let currentProjectRoot = "";
+      let currentUnitSlug = "";
+
+      document.querySelectorAll("button.tab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("button.tab").forEach((b) => b.classList.remove("active"));
+          document.querySelectorAll("section.panel").forEach((p) => p.classList.remove("active"));
+          btn.classList.add("active");
+          document.getElementById(btn.dataset.tab).classList.add("active");
+        });
+      });
+
+      function sendRpc(method, params) {
+        window.parent.postMessage({ jsonrpc: "2.0", id: rpcId++, method, params }, "*");
+      }
+
+      function renderPayload(data) {
+        if (!data || typeof data !== "object") return;
+        if (data.project_root) currentProjectRoot = data.project_root;
+        if (data.unit_slug) currentUnitSlug = data.unit_slug;
+
+        if (Array.isArray(data.units)) {
+          document.getElementById("unit-count").textContent = `${data.units.length} units`;
+          const tbody = document.getElementById("units-tbody");
+          tbody.innerHTML = data.units.map((u) => {
+            const cls = u.suitability === "pure" ? "ok" : u.suitability === "blocked" ? "err" : "warn";
+            return `<tr><td><code>${escapeHtml(u.slug)}</code></td><td>${escapeHtml(u.lang)}</td><td>${escapeHtml(u.recommended_target)}</td><td><span class="badge ${cls}">${escapeHtml(u.suitability)}</span></td><td>${Number(u.score || 0).toFixed(2)}</td></tr>`;
+          }).join("");
+        }
+
+        if (data.checks) {
+          const grid = document.getElementById("checks-grid");
+          grid.innerHTML = Object.entries(data.checks).map(([k, ok]) =>
+            `<span class="badge ${ok ? "ok" : "err"}">${escapeHtml(k)}: ${ok ? "PASS" : "FAIL"}</span>`
+          ).join("");
+          document.getElementById("lift-btn").disabled = !data.passed;
+        }
+
+        if (data.mismatches && data.mismatches.length > 0) {
+          document.getElementById("diff-json").textContent = JSON.stringify(data.mismatches, null, 2);
+        } else if (data.shrunk_counterexample) {
+          document.getElementById("diff-json").textContent = JSON.stringify(data.shrunk_counterexample, null, 2);
+        } else if (data.passed) {
+          document.getElementById("diff-json").textContent = `PASS: ${data.cases_matched}/${data.cases_total} cases matched.`;
+        }
+
+        if (typeof data.legacy_p50_us === "number") {
+          const max = Math.max(data.legacy_p50_us, data.blood_p50_us, 1);
+          document.getElementById("bench-bars").innerHTML =
+            `<div>Legacy p50: ${data.legacy_p50_us.toFixed(1)} µs (10x=${Number(data.legacy_ratio_10x || 0).toFixed(2)}x)</div>` +
+            `<div class="bar-wrap"><div class="bar" style="width:${(data.legacy_p50_us/max)*100}%"></div></div>` +
+            `<div style="margin-top:8px;">Blood p50: ${data.blood_p50_us.toFixed(1)} µs (10x=${Number(data.blood_ratio_10x || 0).toFixed(2)}x) — <strong>${escapeHtml(data.verdict || "")}</strong></div>` +
+            `<div class="bar-wrap"><div class="bar ok" style="width:${(data.blood_p50_us/max)*100}%"></div></div>`;
+        }
+
+        if (typeof data.wasm_raw_bytes === "number") {
+          document.getElementById("wasm-size").textContent =
+            `Raw: ${data.wasm_raw_bytes} B | gzip -9: ${data.wasm_gzip_bytes ?? 0} B`;
+        }
+
+        if (data.verify_statechart) {
+          document.getElementById("statechart").textContent = data.verify_statechart;
+        }
+      }
+
+      function escapeHtml(s) {
+        return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+      }
+
+      document.getElementById("lift-btn").addEventListener("click", () => {
+        if (!currentProjectRoot || !currentUnitSlug) return;
+        sendRpc("tools/call", {
+          name: "lift",
+          arguments: { project_root: currentProjectRoot, unit_slug: currentUnitSlug, dry_run: true }
+        });
+      });
+
+      window.addEventListener("message", (ev) => {
+        const msg = ev.data;
+        if (!msg || typeof msg !== "object") return;
+        if (msg.method === "ui/notifications/tool-result" && msg.params) {
+          const payload = msg.params.structuredContent || msg.params.data || msg.params;
+          renderPayload(payload);
+        }
+      });
+
+      sendRpc("ui/initialize", {
+        protocolVersion: "2026-07-28",
+        appInfo: { name: "blood-anything-cockpit", version: "0.1.0" },
+        appCapabilities: {}
+      });
+    })();
+  </script>
+</body>
+</html>

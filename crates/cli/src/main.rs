@@ -1,0 +1,483 @@
+use anyhow::{Context, Result};
+use blood_anything_analyzer::analyze_project;
+use blood_anything_bridge::{refresh_port_tests, scaffold_bridge};
+use blood_anything_core::{
+    ANALYSIS_FILE, AnalysisReport, BridgeTarget, DOCTOR_FILE, SourceLang, UnitConfig,
+    save_unit_config, state_dir, write_atomic,
+};
+use blood_anything_fuzzer::{run_bench, run_fuzz, run_lift};
+use blood_anything_gate::run_gate;
+use blood_anything_mcp::{McpServerState, run_http, run_stdio};
+use blood_anything_recorder::{RecordOptions, record_unit};
+use blood_anything_toolchain::{BloodToolchain, missing_toolchain_matrix};
+use clap::{Parser, Subcommand, ValueEnum};
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+
+#[derive(Parser)]
+#[command(
+    name = "blood-anything",
+    version,
+    about = "Deterministic migration harness for incrementally porting codebases to Blood"
+)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Commands,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum LangArg {
+    Python,
+    Typescript,
+    Javascript,
+    Go,
+}
+
+impl From<LangArg> for SourceLang {
+    fn from(v: LangArg) -> Self {
+        match v {
+            LangArg::Python => SourceLang::Python,
+            LangArg::Typescript => SourceLang::TypeScript,
+            LangArg::Javascript => SourceLang::JavaScript,
+            LangArg::Go => SourceLang::Go,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum TargetArg {
+    Native,
+    Wasm,
+}
+
+impl From<TargetArg> for BridgeTarget {
+    fn from(v: TargetArg) -> Self {
+        match v {
+            TargetArg::Native => BridgeTarget::Native,
+            TargetArg::Wasm => BridgeTarget::Wasm,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Checks installed `blood` version & probes supported alpha features
+    Doctor {
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        skip_probes: bool,
+        #[arg(long)]
+        save: Option<PathBuf>,
+    },
+    /// Zero-LLM static + profiler hot-path & dependency ranker
+    Analyze {
+        #[arg(default_value = ".")]
+        project_root: PathBuf,
+        #[arg(long)]
+        lang: Option<LangArg>,
+        #[arg(long)]
+        json: bool,
+        #[arg(long)]
+        profile: bool,
+        #[arg(last = true)]
+        cmd: Vec<String>,
+    },
+    /// Captures I/O, errors, & effect traces into lockfile-pinned fixtures
+    Record {
+        project_root: PathBuf,
+        unit: String,
+        #[arg(long)]
+        from_tests: bool,
+        #[arg(long)]
+        inputs: Option<PathBuf>,
+        #[arg(long, default_value_t = 1000)]
+        max_cases: usize,
+        #[arg(long)]
+        float_tolerance: Option<f64>,
+        #[arg(long)]
+        json: bool,
+        #[arg(last = true)]
+        cmd: Vec<String>,
+    },
+    /// Scaffolds Blood crate + @export C ABI or Micro-Wasm glue + provide {} tests
+    Bridge {
+        project_root: PathBuf,
+        unit: String,
+        #[arg(long)]
+        target: Option<TargetArg>,
+        #[arg(long)]
+        verify: bool,
+        #[arg(long)]
+        refresh_tests: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// 5-stage verification gate: lockfile + check/test + anti-cheat + 100% diff + verify.spec
+    Gate {
+        project_root: PathBuf,
+        unit: String,
+        #[arg(long)]
+        verify: bool,
+        #[arg(long)]
+        release: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Differential fuzzing with minimal shrunk counterexamples
+    Fuzz {
+        project_root: PathBuf,
+        unit: String,
+        #[arg(long, default_value_t = 100)]
+        iterations: usize,
+        #[arg(long)]
+        shrink: bool,
+        #[arg(long)]
+        keep: bool,
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        #[arg(long)]
+        json: bool,
+    },
+    /// ABBA interleaved end-to-end latency & Wasm size benchmark
+    Bench {
+        project_root: PathBuf,
+        unit: String,
+        #[arg(long, default_value_t = 50)]
+        iters: u64,
+        #[arg(long, default_value_t = 12)]
+        samples: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Removes legacy path once GateReceipt passes & fallback traffic == 0%
+    Lift {
+        project_root: PathBuf,
+        unit: String,
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        json: bool,
+        #[arg(last = true)]
+        verify_cmd: Vec<String>,
+    },
+    /// Stateless MCP 2.0 (2026-07-28) server (Tasks + Apps UI + Dynamic Skills)
+    Mcp {
+        #[arg(long)]
+        stdio: bool,
+        #[arg(long)]
+        http: Option<SocketAddr>,
+    },
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let cli = Cli::parse();
+
+    match cli.cmd {
+        Commands::Doctor {
+            json,
+            skip_probes,
+            save,
+        } => {
+            let matrix = match BloodToolchain::discover() {
+                Ok(tc) => tc.doctor(!skip_probes),
+                Err(_) => missing_toolchain_matrix(),
+            };
+            if let Some(root) = save {
+                let p = state_dir(&root).join(DOCTOR_FILE);
+                write_atomic(&p, serde_json::to_string_pretty(&matrix)?.as_bytes())?;
+            }
+            if json {
+                println!("{}", serde_json::to_string_pretty(&matrix)?);
+            } else {
+                println!(
+                    "blood:        {}",
+                    matrix.blood_raw_version.as_deref().unwrap_or("NOT FOUND")
+                );
+                println!(
+                    "clang:        {}",
+                    matrix.clang_version.as_deref().unwrap_or("NOT FOUND")
+                );
+                println!(
+                    "wasm-ld:      {}",
+                    matrix.wasm_ld_version.as_deref().unwrap_or("NOT FOUND")
+                );
+                println!(
+                    "capabilities: json_check={} guide={} native_cdylib={} trap_hook={} wasm_cdylib={} std_tape_vm={} verify_pkg={}",
+                    matrix.json_check,
+                    matrix.guide,
+                    matrix.native_cdylib,
+                    matrix.trap_code_hook,
+                    matrix.wasm_cdylib,
+                    matrix.std_tape_vm,
+                    matrix.verify_pkg
+                );
+                for w in &matrix.warnings {
+                    println!("warning: {w}");
+                }
+            }
+        }
+        Commands::Analyze {
+            project_root,
+            lang,
+            json,
+            profile,
+            cmd,
+        } => {
+            let root = project_root.canonicalize().unwrap_or(project_root);
+            let prof_cmd = if profile && !cmd.is_empty() {
+                Some(cmd.as_slice())
+            } else {
+                None
+            };
+            let report = analyze_project(&root, lang.map(Into::into), prof_cmd)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "Analyzed {} units in {} (profiled={})",
+                    report.units.len(),
+                    root.display(),
+                    report.profiled
+                );
+                for u in &report.units {
+                    let batch = if u.batch_recommended { " [BATCH_RECOMMENDED]" } else { "" };
+                    println!(
+                        "  {:6.2}  {:<28} {:?} -> {:?}{batch}",
+                        u.score, u.slug, u.suitability, u.recommended_target
+                    );
+                }
+            }
+        }
+        Commands::Record {
+            project_root,
+            unit,
+            from_tests,
+            inputs,
+            max_cases,
+            float_tolerance,
+            json,
+            cmd,
+        } => {
+            let root = project_root.canonicalize().unwrap_or(project_root);
+            let slug = ensure_unit_registered(&root, &unit)?;
+            let blood_ver = BloodToolchain::discover()
+                .map(|t| t.version)
+                .unwrap_or_default();
+            let res = record_unit(RecordOptions {
+                project_root: &root,
+                unit_slug: &slug,
+                from_tests_cmd: if from_tests && !cmd.is_empty() {
+                    Some(cmd.as_slice())
+                } else {
+                    None
+                },
+                inputs_jsonl: inputs.as_deref(),
+                max_cases,
+                float_tolerance,
+                blood_version: &blood_ver,
+            })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                println!(
+                    "Recorded {} cases and {} effects for `{}` (sha256: {}..)",
+                    res.cases_recorded,
+                    res.effects_recorded,
+                    res.unit_slug,
+                    &res.cases_sha256[..12.min(res.cases_sha256.len())]
+                );
+                for w in &res.secret_warnings {
+                    println!("WARNING: {w}");
+                }
+            }
+        }
+        Commands::Bridge {
+            project_root,
+            unit,
+            target,
+            verify,
+            refresh_tests,
+            json,
+        } => {
+            let root = project_root.canonicalize().unwrap_or(project_root);
+            let slug = ensure_unit_registered(&root, &unit)?;
+            let tc = BloodToolchain::discover().ok();
+            if refresh_tests {
+                refresh_port_tests(
+                    &root,
+                    &slug,
+                    tc.as_ref().map(|t| t.version.as_str()).unwrap_or("0.0.26"),
+                )?;
+            }
+            let res = scaffold_bridge(&root, &slug, target.map(Into::into), verify, tc.as_ref())?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                println!(
+                    "Bridged `{}` (target={}) -> {}\n  edit ONLY: {}\n  wrapper:   {}",
+                    res.unit_slug,
+                    res.target.as_str(),
+                    res.pkg_dir,
+                    res.port_file,
+                    res.wrapper_file
+                );
+            }
+        }
+        Commands::Gate {
+            project_root,
+            unit,
+            verify,
+            release,
+            json,
+        } => {
+            let root = project_root.canonicalize().unwrap_or(project_root);
+            let tc = BloodToolchain::discover().context("blood compiler not found")?;
+            let report = run_gate(&root, &unit, &tc, verify, release)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "Gate `{}`: {}",
+                    report.unit_slug,
+                    if report.passed { "PASS" } else { "FAIL" }
+                );
+                for line in &report.say {
+                    println!("  {line}");
+                }
+                for f in &report.failures {
+                    println!("  [{}] ({}) {}", f.code, f.stage, f.message);
+                }
+            }
+            if !report.passed {
+                std::process::exit(1);
+            }
+        }
+        Commands::Fuzz {
+            project_root,
+            unit,
+            iterations,
+            shrink,
+            keep,
+            seed,
+            json,
+        } => {
+            let root = project_root.canonicalize().unwrap_or(project_root);
+            let tc = BloodToolchain::discover().ok();
+            let rep = run_fuzz(&root, &unit, iterations, shrink, keep, seed, tc.as_ref())?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&rep)?);
+            } else {
+                println!(
+                    "Fuzz `{}`: {} iterations, {} divergences (blood_shrink_used={})",
+                    rep.unit_slug, rep.iterations, rep.divergences_found, rep.blood_shrink_used
+                );
+                if let Some(ce) = &rep.shrunk_counterexample {
+                    println!(
+                        "  shrunk {} B -> {} B: {:?}",
+                        ce.original_size, ce.shrunk_size, ce.shrunk_args
+                    );
+                }
+            }
+        }
+        Commands::Bench {
+            project_root,
+            unit,
+            iters,
+            samples,
+            json,
+        } => {
+            let root = project_root.canonicalize().unwrap_or(project_root);
+            let rep = run_bench(&root, &unit, iters, samples)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&rep)?);
+            } else {
+                println!(
+                    "Bench `{}` ({}): legacy p50={:.1}us | blood p50={:.1}us | linearity_ok={} | {}",
+                    rep.unit_slug,
+                    rep.target.as_str(),
+                    rep.legacy_p50_us,
+                    rep.blood_p50_us,
+                    rep.linearity_ok,
+                    rep.verdict
+                );
+            }
+        }
+        Commands::Lift {
+            project_root,
+            unit,
+            dry_run,
+            json,
+            verify_cmd,
+        } => {
+            let root = project_root.canonicalize().unwrap_or(project_root);
+            let vc = if verify_cmd.is_empty() {
+                None
+            } else {
+                Some(verify_cmd.as_slice())
+            };
+            let res = run_lift(&root, &unit, vc, dry_run)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            } else {
+                let dry = res.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(false);
+                let src = res.get("source_file").and_then(|v| v.as_str()).unwrap_or("");
+                if dry {
+                    println!("Lift `{unit}` (dry-run): ready to lift `{src}`.");
+                } else {
+                    let cases = res.get("cases_verified").and_then(|v| v.as_u64()).unwrap_or(0);
+                    println!("Lifted `{unit}`: replaced `{src}` ({cases} verified cases).");
+                }
+            }
+        }
+        Commands::Mcp { stdio, http } => {
+            let tc = BloodToolchain::discover().ok();
+            let state = McpServerState::new(tc);
+            if let Some(addr) = http {
+                eprintln!("blood-anything MCP 2.0 (2026-07-28) listening on http://{addr}/mcp");
+                run_http(state, addr).await?;
+            } else {
+                let _ = stdio;
+                run_stdio(state).await?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Ensures `unit.json` exists for a given unit slug or `unit_id` from `analysis.json`.
+fn ensure_unit_registered(project_root: &Path, unit_ref: &str) -> Result<String> {
+    if let Ok(cfg) = blood_anything_core::load_unit_config(project_root, unit_ref) {
+        return Ok(cfg.slug);
+    }
+    let analysis_path = state_dir(project_root).join(ANALYSIS_FILE);
+    let report = if analysis_path.exists() {
+        serde_json::from_str::<AnalysisReport>(&std::fs::read_to_string(&analysis_path)?)?
+    } else {
+        analyze_project(project_root, None, None)?
+    };
+    let found = report
+        .units
+        .iter()
+        .find(|u| u.slug == unit_ref || u.unit_id == unit_ref || u.symbol == unit_ref)
+        .with_context(|| format!("unit `{unit_ref}` not found in analysis.json"))?;
+
+    let cfg = UnitConfig {
+        unit_id: found.unit_id.clone(),
+        slug: found.slug.clone(),
+        lang: found.lang,
+        source_file: found.file.clone(),
+        symbol: found.symbol.clone(),
+        target: found.recommended_target,
+        functions: found.functions.clone(),
+        detected_effects: found.detected_effects.clone(),
+        legacy_loc: found.loc,
+        bridge_artifact: None,
+        wrapper_file: None,
+        is_stateful: found.functions.iter().any(|f| f.is_method),
+    };
+    save_unit_config(project_root, &cfg)?;
+    Ok(cfg.slug)
+}

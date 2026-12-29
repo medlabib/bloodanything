@@ -1,0 +1,11 @@
+/target/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.tmp.*
+**/.blood-anything/tasks/
+*.so
+*.dylib
+*.dll
+*.wasm
+.ba_build_cache.sha256

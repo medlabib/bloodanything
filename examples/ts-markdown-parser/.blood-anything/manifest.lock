@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "blood_version": "0.0.26",
+  "units": {
+    "parser_ts_rendermarkdown": {
+      "source_sha256": "54f3c9d951bb77e575cf361b16976c785d9d01adf10c99592bbddb945e5b8188",
+      "cases_sha256": "9e5e85a95c667cc3aa3235cc02e40d223b873a1b951ac8ef06b530f5275159c3",
+      "case_count": 4,
+      "effects_sha256": "1bbd07892fdebddc44b45651ace4644276bbd84a4d1037c6557be486bca0e21c",
+      "package_blood_sha256": "a8b722271814bd2c794f1b123e6424086db81d4e62bc60d557def6d45fcd0e70",
+      "ffi_shim_sha256": "88ce33df649ebd45a4b0445b0282ab0fc79447bb06e2e626cd9ec0f7c41ee7d3",
+      "port_tests_sha256": "721eae72c1234be901dd63acdf28a042d543883e27225b77da82b2a166044533",
+      "port_spec_tests_sha256": null,
+      "float_tolerance": null,
+      "min_test_count": 4,
+      "gate_receipt": {
+        "passed": true,
+        "blood_version": "0.0.26",
+        "port_blood_sha256": "568ec12358e57158352da87d9e36132f0bbaa76626d88f7889fe6802fe54d10a",
+        "source_sha256": "54f3c9d951bb77e575cf361b16976c785d9d01adf10c99592bbddb945e5b8188",
+        "cases_matched": 4,
+        "cases_total": 4,
+        "test_count": 4,
+        "verify_status": null,
+        "verify_statechart": null,
+        "shadow_mismatches": 0,
+        "fallback_rate": 0.0,
+        "timestamp_unix": 1798551963,
+        "say": [
+          "tested: 4/4 recorded cases matched on wasm (0.0.26)",
+          "comparison: exact canonical equality (-0.0 != +0.0, order preserved)",
+          "measured: wasm size = 277456 B raw, 100587 B gzip -9",
+          "unknown: finite-state model check (verify.spec) not run"
+        ]
+      }
+    }
+  }
+}

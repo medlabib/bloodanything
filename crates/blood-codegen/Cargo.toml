@@ -1,0 +1,10 @@
+[package]
+name = "blood-anything-codegen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+blood-anything-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

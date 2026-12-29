@@ -1,0 +1,4 @@
+{"fn":"renderMarkdown","args":["# Hello\n\nWorld <1> & 2","cfg_wrap.json"]}
+{"fn":"renderMarkdown","args":["## Sub\nLine","cfg_plain.json"]}
+{"fn":"renderMarkdown","args":["Plain paragraph","cfg_plain.json"]}
+{"fn":"renderMarkdown","args":["# Blood Wasm\n\nFast & tiny","cfg_wrap.json"]}

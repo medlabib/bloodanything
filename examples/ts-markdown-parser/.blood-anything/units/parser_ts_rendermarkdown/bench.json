@@ -1,0 +1,21 @@
+{
+  "unit_slug": "parser_ts_rendermarkdown",
+  "target": "wasm",
+  "samples": 10,
+  "iters": 100,
+  "legacy_p50_us": 20.0,
+  "legacy_p95_us": 38.0,
+  "legacy_p99_us": 38.0,
+  "blood_p50_us": 21.0,
+  "blood_p95_us": 37.0,
+  "blood_p99_us": 37.0,
+  "speedup_p50": 0.9523809523809523,
+  "legacy_ratio_10x": 12.460924881008292,
+  "blood_ratio_10x": 6.07098227032785,
+  "linearity_ok": true,
+  "peak_rss_kb_legacy": 0,
+  "peak_rss_kb_blood": 0,
+  "wasm_raw_bytes": 277456,
+  "wasm_gzip_bytes": 100587,
+  "verdict": "parity (0.95x; consider batching for larger win)"
+}

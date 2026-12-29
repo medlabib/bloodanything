@@ -1,0 +1,23 @@
+[package]
+name = "blood-anything-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "blood-anything"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+blood-anything-analyzer.workspace = true
+blood-anything-bridge.workspace = true
+blood-anything-core.workspace = true
+blood-anything-fuzzer.workspace = true
+blood-anything-gate.workspace = true
+blood-anything-mcp.workspace = true
+blood-anything-recorder.workspace = true
+blood-anything-toolchain.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

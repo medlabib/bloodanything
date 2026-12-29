@@ -1,0 +1,8 @@
+{
+  "name": "ts-markdown-parser",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --experimental-strip-types parser.test.mjs"
+  }
+}

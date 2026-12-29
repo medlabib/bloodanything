@@ -1,0 +1,82 @@
+// Port of `limiter.go::SimulateBucket` (examples/go-rate-limiter/limiter.go)
+// Edit ONLY this file (`port.blood`). Run `blood-anything gate --verify` to verify.
+namespace ba.limiter_go_simulatebucket;
+
+@derive(Eq, Show)
+pub struct PortError {
+    pub error_type: str
+    pub message: str
+}
+
+struct TokenBucket {
+    tokens: i64
+    cap: i64
+    granted: i64
+}
+
+fn bucket_allow(mut b: TokenBucket) -> i64 {
+    if b.tokens > 0i64 {
+        b.tokens -= 1i64
+        b.granted += 1i64
+        1i64
+    } else {
+        0i64
+    }
+}
+
+fn bucket_refill(mut b: TokenBucket, n: i64) -> i64 {
+    if n > 0i64 {
+        b.tokens += n
+        if b.tokens > b.cap {
+            b.tokens = b.cap
+        }
+    }
+    b.tokens
+}
+
+pub fn dispatch(fn_name: str, args_json: str) -> str fails { PortError } {
+    if fn_name == "SimulateBucket" {
+        return port_simulatebucket(args_json)?
+    }
+    fail PortError { error_type: "UnknownFunction", message: "unknown function: $fn_name" }
+}
+
+fn port_simulatebucket(args_json: str) -> str fails { PortError } {
+    let args_val = try {
+        std.json.Value.parse(args_json)?
+    } catch {
+        _ => fail PortError { error_type: "Error", message: "invalid args JSON" }
+    }
+    let cap = match args_val.at_view(0u64) {
+        .Some(v) => v.as_i64() ?? 0i64,
+        .None => fail PortError { error_type: "Error", message: "missing cap arg" },
+    }
+    let ops_val = match args_val.at_view(1u64) {
+        .Some(v) => v,
+        .None => fail PortError { error_type: "Error", message: "missing ops arg" },
+    }
+
+    let b = TokenBucket { tokens: cap, cap, granted: 0i64 }
+    let out = std.bytes.Bytes.new()
+    out.push_str("[")
+    let count = ops_val.len()
+    for i: u64 in 0..count {
+        if i > 0u64 {
+            out.push_str(",")
+        }
+        let op = match ops_val.at_view(i) {
+            .Some(v) => v.as_str() ?? "",
+            .None => "",
+        }
+        let v = if op == "allow" {
+            bucket_allow(mut b)
+        } else if op == "refill" {
+            bucket_refill(mut b, cap)
+        } else {
+            b.tokens
+        }
+        out.push_i64(v)
+    }
+    out.push_str("]")
+    out.to_str() ?? "[]"
+}

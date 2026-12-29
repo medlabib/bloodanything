@@ -1,0 +1,160 @@
+// Port of `normalizer.py::normalize_record` (examples/py-json-normalizer/normalizer.py)
+// Edit ONLY this file (`port.blood`). Run `blood-anything gate` to verify.
+namespace ba.normalizer_py_normalize_record;
+
+@derive(Eq, Show)
+pub struct PortError {
+    pub error_type: str
+    pub message: str
+}
+
+struct Entry {
+    key: str
+    val_json: str
+    is_non_empty_str: bool
+}
+
+fn is_all_ascii_digits(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for i: u64 in 0..s.len() {
+        let b = s.byte(i)
+        if b < 48u8 || b > 57u8 {
+            return false
+        }
+    }
+    true
+}
+
+fn strip_leading_zeros(s: str) -> str {
+    let i: u64 = 0u64
+    while i + 1u64 < s.len() && s.byte(i) == 48u8 {
+        i += 1u64
+    }
+    s[i..s.len()].clone()
+}
+
+fn json_quote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(
+        mut b,
+        s,
+        std.json.PutStrOptions { escape_del: false, escape_non_ascii: false },
+    )
+    b.to_str() ?? "\"\""
+}
+
+fn sort_entries(mut entries: Vec<Entry>) {
+    let n = entries.len()
+    if n < 2u64 {
+        return
+    }
+    for i: u64 in 1..n {
+        let j = i
+        while j > 0u64 {
+            let cmp = entries[j - 1u64].key.cmp(entries[j].key)
+            if cmp is .Greater {
+                entries.swap(j - 1u64, j)
+                j -= 1u64
+            } else {
+                break
+            }
+        }
+    }
+}
+
+pub fn dispatch(fn_name: str, args_json: str) -> str fails { PortError } {
+    if fn_name == "normalize_record" {
+        return port_normalize_record(args_json)?
+    }
+    fail PortError { error_type: "UnknownFunction", message: "unknown function: $fn_name" }
+}
+
+fn port_normalize_record(args_json: str) -> str fails { PortError } {
+    let args_val = try {
+        std.json.Value.parse(args_json)?
+    } catch {
+        _ => fail PortError { error_type: "ValueError", message: "invalid argument envelope" }
+    }
+    let raw_json = match args_val.at_view(0u64) {
+        .Some(v) => match v.as_str() {
+            .Some(s) => s,
+            .None => fail PortError { error_type: "TypeError", message: "expected str argument" },
+        },
+        .None => fail PortError { error_type: "TypeError", message: "missing argument 0" },
+    }
+
+    let parsed = try {
+        std.json.Value.parse(raw_json)?
+    } catch {
+        _ => fail PortError { error_type: "ValueError", message: "invalid JSON payload" }
+    }
+
+    let entries = Vec.new<Entry>()
+    match parsed {
+        .Object { keys, values } => {
+            let count = keys.len()
+            for i: u64 in 0..count {
+                let raw_k = keys[i].clone()
+                let nk = std.text.lower(raw_k.trim())
+                let v = values[i].clone()
+                let is_non_empty_str = false
+                let val_json = match v {
+                    .Str { value: sv } => {
+                        let trimmed = sv.trim()
+                        if is_all_ascii_digits(trimmed) {
+                            strip_leading_zeros(trimmed)
+                        } else {
+                            if !trimmed.is_empty() {
+                                is_non_empty_str = true
+                            }
+                            json_quote(trimmed)
+                        }
+                    },
+                    other => std.json.Value.encode(other),
+                }
+                let updated = false
+                for j: u64 in 0..entries.len() {
+                    if entries[j].key == nk {
+                        entries[j].val_json = val_json.clone()
+                        entries[j].is_non_empty_str = is_non_empty_str
+                        updated = true
+                        break
+                    }
+                }
+                if !updated {
+                    entries.push(Entry { key: nk, val_json, is_non_empty_str })
+                }
+            }
+        },
+        _ => fail PortError { error_type: "ValueError", message: "expected JSON object" },
+    }
+
+    let has_user = false
+    for i: u64 in 0..entries.len() {
+        if entries[i].key == "user" && entries[i].is_non_empty_str {
+            has_user = true
+            break
+        }
+    }
+    if !has_user {
+        fail PortError { error_type: "ValueError", message: "missing required field: user" }
+    }
+
+    sort_entries(mut entries)
+
+    let out = std.bytes.Bytes.new()
+    out.push_str("{")
+    for i: u64 in 0..entries.len() {
+        if i > 0u64 {
+            out.push_str(",")
+        }
+        out.push_str(json_quote(entries[i].key))
+        out.push_str(":")
+        out.push_str(entries[i].val_json)
+    }
+    out.push_str("}")
+    let normalized = out.to_str() ?? "{}"
+    json_quote(normalized)
+}
