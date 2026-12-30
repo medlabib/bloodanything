@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation & Benchmarks
+    url: https://medlabib.github.io/bloodanything/
+    about: Landing page, D1-D5 benchmark article, and interactive graph dashboard
+  - name: GitHub Discussions
+    url: https://github.com/medlabib/bloodanything/discussions
+    about: Ask questions, share Blood ports, and discuss benchmarks
+  - name: Security Policy
+    url: https://github.com/medlabib/bloodanything/security
+    about: Privately report security vulnerabilities

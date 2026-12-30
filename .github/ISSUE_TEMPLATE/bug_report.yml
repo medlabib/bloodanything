@@ -1,0 +1,58 @@
+name: Bug report
+description: Report a bug in blood-anything (CLI, bridge, gate, fuzz, bench, lift, or MCP server)
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! For security vulnerabilities, please use [Security reporting](https://github.com/medlabib/bloodanything/security) instead.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A concise summary of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Command / reproduction steps
+      description: Include the exact `blood-anything` command and minimal reproducer if possible.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: blood_version
+    attributes:
+      label: Blood compiler version
+      placeholder: "e.g., v0.0.26"
+    validations:
+      required: true
+  - type: dropdown
+    id: target
+    attributes:
+      label: Source language / target bridge
+      options:
+        - Python (native cdylib / ctypes)
+        - TypeScript / JavaScript (Micro-Wasm)
+        - Go (native cdylib / cgo)
+        - MCP 2.0 server
+        - CLI / harness core
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "e.g., Ubuntu 24.04 x86_64, Rust 1.100.0, Python 3.12, Node 22"
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output / error codes
+      description: Paste relevant output (e.g., `E_SOURCE_DRIFT`, `bt1_` witness, `blood --json check`).
+      render: text
+    validations:
+      required: false
