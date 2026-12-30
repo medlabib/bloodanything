@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "blood_version": "0.0.28",
+  "units": {
+    "darkhttpd_core_py_handle_http_request": {
+      "source_sha256": "a410507be115cfbfe2df6b5f38fa520f5952779fdf9d149b98bb7b09f73ce510",
+      "cases_sha256": "0caab967a71e14765414975aba789219fe696c8fe8c7128493fc02904ff22b3c",
+      "case_count": 12,
+      "effects_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "package_blood_sha256": "36fd8b6eda5f8dc07c82e19cb51e35a58d52ec7b5ef1052e4847bd85c4f367af",
+      "ffi_shim_sha256": "cb87481cf85d84d049629db102ccf13ab96f8bfba86649b0560f817741d76ab6",
+      "port_tests_sha256": "2d4c9506fa77b677e8462cf44308485fc6773546bc4b0eb12ba641bb1582443b",
+      "port_spec_tests_sha256": null,
+      "float_tolerance": null,
+      "min_test_count": 12,
+      "gate_receipt": {
+        "passed": true,
+        "blood_version": "0.0.28",
+        "port_blood_sha256": "d44c2fdfc9e39d0d823ebe11bd0df1a18d2c322b193bff22e4f151b6160eb731",
+        "source_sha256": "a410507be115cfbfe2df6b5f38fa520f5952779fdf9d149b98bb7b09f73ce510",
+        "cases_matched": 12,
+        "cases_total": 12,
+        "test_count": 12,
+        "verify_status": null,
+        "verify_statechart": null,
+        "shadow_mismatches": 0,
+        "fallback_rate": 0.0,
+        "timestamp_unix": 1798653325,
+        "say": [
+          "tested: 12/12 recorded cases matched on native (0.0.28)",
+          "comparison: exact canonical equality (-0.0 != +0.0, order preserved)",
+          "unknown: finite-state model check (verify.spec) not run"
+        ]
+      }
+    }
+  }
+}

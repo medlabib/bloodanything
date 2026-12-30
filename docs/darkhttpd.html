@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Porting darkhttpd to Blood 0.0.28, tested over real TCP — blood-anything</title>
+  <meta name="description" content="Engineering write-up on porting emikulic/darkhttpd HTTP/1.1 static web server to Blood 0.0.28 with blood-anything: compiler catches (worker_violation, linear_not_consumed), E2E parity tests, and D1-D5 loopback TCP benchmarks vs C, Rust, Node.js v22, and Python 3.12.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://medlabib.github.io/bloodanything/darkhttpd.html">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="blood-anything">
+  <meta property="og:title" content="Porting darkhttpd to Blood 0.0.28, tested over real TCP">
+  <meta property="og:description" content="Benchmarking Blood 0.0.28 against unmodified C darkhttpd, Rust, Node.js v22, and Python 3.12 over real loopback HTTP/1.1 TCP.">
+  <meta property="og:url" content="https://medlabib.github.io/bloodanything/darkhttpd.html">
+  <meta property="og:image" content="https://medlabib.github.io/bloodanything/assets/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Porting darkhttpd to Blood 0.0.28, tested over real TCP">
+  <meta name="twitter:description" content="Real HTTP/1.1 TCP benchmarks porting darkhttpd to Blood 0.0.28 vs C, Rust, Node.js v22, and Python 3.12.">
+  <meta name="twitter:image" content="https://medlabib.github.io/bloodanything/assets/social-preview.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "Porting darkhttpd to Blood 0.0.28, tested over real TCP",
+    "description": "Engineering write-up on porting emikulic/darkhttpd HTTP/1.1 static web server to Blood 0.0.28 with blood-anything: compiler catches (worker_violation, linear_not_consumed), E2E parity tests, and D1-D5 loopback TCP benchmarks vs C, Rust, Node.js v22, and Python 3.12.",
+    "url": "https://medlabib.github.io/bloodanything/darkhttpd.html",
+    "image": "https://medlabib.github.io/bloodanything/assets/social-preview.png",
+    "datePublished": "2026-12-30",
+    "dateModified": "2026-12-30",
+    "author": {
+      "@type": "Person",
+      "name": "medlabib",
+      "url": "https://github.com/medlabib"
+    },
+    "isPartOf": {
+      "@type": "SoftwareSourceCode",
+      "name": "blood-anything",
+      "url": "https://github.com/medlabib/bloodanything"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg-light: #f8f5f5; --bg-dark: #0d1218;
+      --surface-light: #ffffff; --surface-dark: #131a22;
+      --surface-alt-light: #f3eeee; --surface-alt-dark: #0f151c;
+      --border-light: #e4d8d8; --border-dark: #28323e;
+      --border-blood-light: #dc2626; --border-blood-dark: #7f1d1d;
+      --text-light: #181314; --text-dark: #eef2f6;
+      --muted-light: #5c4f52; --muted-dark: #98a4b3;
+      --code-light: #991b1b; --code-dark: #fca5a5;
+      --primary-light: #b91c1c; --primary-dark: #dc2626;
+      --primary-hover-light: #991b1b; --primary-hover-dark: #ef4444;
+      --bg: var(--bg-light); --surface: var(--surface-light); --surface-alt: var(--surface-alt-light);
+      --border: var(--border-light); --border-blood: var(--border-blood-light);
+      --text: var(--text-light); --muted: var(--muted-light); --code: var(--code-light);
+      --primary: var(--primary-light); --primary-hover: var(--primary-hover-light);
+      color-scheme: light dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark); --surface: var(--surface-dark); --surface-alt: var(--surface-alt-dark);
+        --border: var(--border-dark); --border-blood: var(--border-blood-dark);
+        --text: var(--text-dark); --muted: var(--muted-dark); --code: var(--code-dark);
+        --primary: var(--primary-dark); --primary-hover: var(--primary-hover-dark);
+      }
+    }
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --surface-alt: light-dark(var(--surface-alt-light), var(--surface-alt-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --border-blood: light-dark(var(--border-blood-light), var(--border-blood-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --code: light-dark(var(--code-light), var(--code-dark));
+        --primary: light-dark(var(--primary-light), var(--primary-dark));
+        --primary-hover: light-dark(var(--primary-hover-light), var(--primary-hover-dark));
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font: 16px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif; }
+    .blood-strip { height: 4px; background: linear-gradient(90deg, #ef4444, #dc2626, #991b1b, #450a0a); }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 0 20px 64px; }
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important; clip-path: inset(50%) !important; overflow: hidden !important;
+      width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important;
+      border: 0 !important; white-space: nowrap !important;
+    }
+    .skip-link:focus-visible {
+      position: fixed; inset-block-start: 12px; inset-inline-start: 12px; z-index: 100;
+      padding: 8px 14px; background: var(--primary); color: #ffffff; border-radius: 6px;
+      text-decoration: none; font-weight: 600;
+    }
+    header.site-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--border); }
+    .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; font-size: 17px; text-decoration: none; }
+    .brand img { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--border-blood); display: block; }
+    nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 16px; font-size: 14px; font-weight: 600; }
+    nav a { color: var(--muted); text-decoration: none; }
+    nav a:hover, nav a[aria-current="page"] { color: var(--text); text-decoration: underline; }
+    a { color: var(--primary-hover); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    :where(a:any-link, [tabindex="0"]):focus-visible { outline: 3px solid var(--primary-hover); outline-offset: 2px; }
+    article { padding-top: 28px; }
+    h1 { font-size: clamp(26px, 3.6vw, 36px); line-height: 1.2; letter-spacing: -0.02em; margin: 0 0 18px; }
+    h2 { font-size: 22px; margin: 36px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+    h3 { font-size: 18px; margin: 24px 0 8px; }
+    p { margin: 0 0 16px; }
+    ul, ol { margin: 0 0 18px; padding-left: 24px; }
+    li { margin-bottom: 10px; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.88em; color: var(--code); background: var(--surface-alt); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; }
+    .table-wrapper { overflow-x: auto; margin: 20px 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+    caption { text-align: left; padding: 10px 14px; font-weight: 600; color: var(--muted); background: var(--surface-alt); border-bottom: 1px solid var(--border); }
+    th, td { padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+    thead th { background: var(--surface-alt); font-size: 12px; color: var(--muted); white-space: nowrap; }
+    tbody th { font-weight: 600; }
+    .align-left { text-align: left; } .align-right { text-align: right; } .align-center { text-align: center; }
+    footer.site-footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+  </style>
+</head>
+<body>
+  <div class="blood-strip"></div>
+  <div class="wrap">
+    <a href="#main-heading" class="skip-link visually-hidden">Skip to content</a>
+    <header class="site-header">
+      <a href="index.html" class="brand">
+        <img src="assets/logo.png" alt="blood-anything logo" width="34" height="34">
+        <span>blood-anything</span>
+      </a>
+      <nav aria-label="Primary">
+        <ul>
+          <li><a href="index.html">Overview</a></li>
+          <li><a href="benchmarks.html">Benchmarks</a></li>
+          <li><a href="article.html">Article</a></li>
+          <li><a href="darkhttpd.html" aria-current="page">darkhttpd</a></li>
+          <li><a href="https://github.com/medlabib/bloodanything">GitHub</a></li>
+        </ul>
+      </nav>
+    </header>
+    <main>
+      <article>
+        <h1 id="main-heading" tabindex="-1">Porting <code>darkhttpd</code> to Blood <code>0.0.28</code>, tested over real TCP</h1>
+<p>To test Blood beyond pure compute benchmarks, I ported the core static-serving path of <a href="https://github.com/emikulic/darkhttpd"><code>emikulic/darkhttpd</code></a> (<code>darkhttpd/1.17.from.git</code> @ <code>71dd1e983d6b18b0d4cd6f80d07b7bb1e24c5df1</code>, ISC License) to Blood <code>0.0.28</code> (<code>#de7e0ab5</code>), verified it with <code>blood-anything</code>, and benchmarked six live HTTP/1.1 servers over TCP loopback: unmodified C <code>darkhttpd</code> (<code>gcc -O2</code>), Blood <code>0.0.28</code>, Rust (default <code>--release</code> and <code>x86-64-v3 + overflow-checks=yes</code> parity), Node.js v22 (<code>node:http</code>), and Python 3.12 (<code>ThreadingHTTPServer</code>).</p>
+<p>All source code, fixtures, tests, and raw <code>bench_results.json</code> live in <a href="https://github.com/medlabib/bloodanything/blob/main/examples/darkhttpd-blood/README.md"><code>examples/darkhttpd-blood/</code></a>.</p>
+<h2 id="what-blood-s-compiler-caught-on-the-first-port">What Blood&#x27;s compiler caught on the first port</h2>
+<p>Writing <code>blood_server/darkhttpd.blood</code> with <code>std.os.tcp_listen</code>, <code>std.os.accept</code>, <code>std.os.set_option(TCP_NODELAY)</code>, <code>std.os.Fd.fstat</code>, <code>std.os.sendfile</code>, and <code>std.tasks.PoolTasks</code> took only a handful of small iterations — and two real compiler catches stood out:</p>
+<ol>
+<li><strong>No leaking linear sockets across threads:</strong> Trying to move <code>conn: std.os.Fd</code> into <code>fork { handle_client(move conn, root) }</code> failed with <code>worker_violation</code>, pointing straight to <code>Channel</code>. Switching to a fixed 32-worker <code>std.sync.Channel&lt;std.os.Fd&gt;</code> pool removed per-connection task allocation altogether. Then <code>if ch.send(move conn) is .Err(_)</code> failed with <code>linear_not_consumed</code> until both <code>.Err(.Closed { item })</code> and <code>.Err(.Full { item })</code> explicitly called <code>std.os.close(move item)</code>.</li>
+<li><strong>Explicit <code>ffi: Ffi {}</code> capability boundary:</strong> Providing <code>std.os.Libc</code> required declaring <code>ffi: Ffi {}</code> in <code>package.blood</code> (not <code>caps: [.Ffi]</code>).</li>
+</ol>
+<p><code>blood check</code> passed cleanly, <code>blood test</code> passed <code>3/3</code> unit tests, and <code>blood build --release --opt=3 --lto=thin</code> produced a <code>588 KB</code> standalone ELF linked only against <code>libc</code>.</p>
+<p>On the extracted pure HTTP/1.1 core (<code>darkhttpd_core.py::handle_http_request</code> — percent-decoding, <code>..</code> traversal rejection, <code>Range</code> parsing, <code>If-Modified-Since</code>, and the 48-entry MIME table), <code>blood-anything</code> ran cleanly on Blood <code>0.0.28</code> without code changes:</p>
+<ul>
+<li><code>blood-anything gate --release</code>: <strong>PASS (<code>12/12</code> recorded cases matched)</strong></li>
+<li><code>blood-anything fuzz --iterations 200 --shrink</code>: <strong><code>0</code> divergences</strong></li>
+<li><code>blood-anything bench --iters 100 --samples 12</code>: Python p50 <code>22.0 µs</code> vs Blood p50 <strong><code>4.0 µs</code></strong> (<code>5.50×</code> faster, <code>linearity_ok = true</code>)</li>
+</ul>
+<h2 id="e2e-http-1-1-parity-tests">E2E HTTP/1.1 parity tests</h2>
+<p><code>pytest -q test_darkhttpd.py</code> passed <strong><code>7/7</code> in <code>1.14s</code></strong> across all six live TCP servers: keep-alive <code>GET</code> across HTML/CSS/JS/JSON/SVG/percent-encoded <code>%20</code>/unknown <code>.xyz</code> MIME types, <code>HEAD</code>, <code>Range: bytes=...</code> (<code>206</code> closed, open, suffix, and <code>416</code>), <code>404</code>, path traversal (<code>/../../etc/passwd</code>, <code>/%2e%2e/%2e%2e/etc/passwd</code>), and SHA-256 checksums on <code>256 KiB</code> <code>large.bin</code>.</p>
+<h2 id="benchmark-results-linux-x86-64-4-vcpu-loopback-tcp">Benchmark results (Linux <code>x86_64</code>, 4 vCPU, loopback TCP)</h2>
+<div tabindex="0" role="region" aria-labelledby="tbl-1" class="table-wrapper"><table><caption id="tbl-1">Loopback HTTP/1.1 TCP benchmark results (C, Blood 0.0.28, Rust, Node.js v22, Python 3.12)</caption><thead><tr><th scope="col" class="align-left">Server</th><th scope="col" class="align-right">Cold first <code>200 OK</code> p50</th><th scope="col" class="align-right"><code>1 KB</code> KA p50 (req/s)</th><th scope="col" class="align-right"><code>64 KiB</code> KA p50</th><th scope="col" class="align-right"><code>c=16</code> <code>1 KB</code> CPU ms / 1k reqs (<code>VmRSS</code>)</th><th scope="col" class="align-right"><code>c=16</code> <code>64 KiB</code> CPU ms / 1k reqs (<code>req/s</code>)</th><th scope="col" class="align-right">Stripped ELF (<code>gzip -9</code>)</th></tr></thead><tbody><tr><th scope="row" class="align-left"><code>darkhttpd-blood</code> (<code>0.0.28</code>)</th><td class="align-right"><code>5.81 ms</code></td><td class="align-right"><strong><code>186.9 µs</code></strong> (<code>4,856</code>)</td><td class="align-right"><code>201.9 µs</code></td><td class="align-right"><strong><code>68.75 ms</code></strong> (<code>2.78 MB</code>)</td><td class="align-right"><strong><code>79.17 ms</code></strong> (<code>2,072.5</code>)</td><td class="align-right"><code>588.2 KB</code> (<code>280.7 KB</code>)</td></tr><tr><th scope="row" class="align-left"><code>darkhttpd-rust-parity</code></th><td class="align-right"><code>3.77 ms</code></td><td class="align-right"><code>188.9 µs</code> (<code>4,487</code>)</td><td class="align-right"><code>207.0 µs</code></td><td class="align-right"><code>79.17 ms</code> (<code>1.84 MB</code>)</td><td class="align-right"><code>100.00 ms</code> (<code>2,041.5</code>)</td><td class="align-right"><code>389.7 KB</code> (<code>192.3 KB</code>)</td></tr><tr><th scope="row" class="align-left"><code>darkhttpd-rust-default</code></th><td class="align-right"><code>3.77 ms</code></td><td class="align-right"><code>191.5 µs</code> (<code>3,900</code>)</td><td class="align-right"><strong><code>196.6 µs</code></strong></td><td class="align-right"><code>75.00 ms</code> (<code>1.83 MB</code>)</td><td class="align-right"><code>100.00 ms</code> (<code>1,973.6</code>)</td><td class="align-right"><code>387.2 KB</code> (<code>191.4 KB</code>)</td></tr><tr><th scope="row" class="align-left"><code>darkhttpd-c</code> (<code>gcc -O2</code>)</th><td class="align-right"><strong><code>3.72 ms</code></strong></td><td class="align-right"><code>239.7 µs</code> (<code>3,796</code>)</td><td class="align-right"><code>264.2 µs</code></td><td class="align-right"><code>87.50 ms</code> (<code>1.01 MB</code>)</td><td class="align-right"><code>87.50 ms</code> (<code>1,978.8</code>)</td><td class="align-right"><strong><code>55.6 KB</code></strong> (<code>23.0 KB</code>)</td></tr><tr><th scope="row" class="align-left"><code>darkhttpd_node.mjs</code> (Node v22)</th><td class="align-right"><code>130.15 ms</code></td><td class="align-right"><code>709.0 µs</code> (<code>1,166</code>)</td><td class="align-right"><code>838.9 µs</code></td><td class="align-right"><code>475.00 ms</code> (<code>61.79 MB</code>)</td><td class="align-right"><code>520.83 ms</code> (<code>1,559.7</code>)</td><td class="align-right"><code>5.8 KB</code> + Node</td></tr><tr><th scope="row" class="align-left"><code>darkhttpd_py.py</code> (Python 3.12)</th><td class="align-right"><code>98.72 ms</code></td><td class="align-right"><code>44,008.1 µs</code> (<code>22.6</code>)*</td><td class="align-right"><code>746.1 µs</code></td><td class="align-right"><code>687.50 ms</code> (<code>17.23 MB</code>)</td><td class="align-right"><code>953.12 ms</code> (<code>1,255.1</code>)</td><td class="align-right"><code>4.8 KB</code> + Python</td></tr></tbody></table></div>
+<h2 id="caveats-read-before-quoting-any-number">Caveats (read before quoting any number)</h2>
+<ul>
+<li><strong>*Python <code>44 ms</code> latency is Nagle + delayed ACK:</strong> <code>BaseHTTPRequestHandler</code> defaults to <code>disable_nagle_algorithm = False</code> and sends headers and body in separate <code>write()</code> calls, hitting Linux&#x27;s ~<code>40 ms</code> delayed-ACK delay on small responses.</li>
+<li><strong>Blood vs C <code>darkhttpd</code> isn&#x27;t feature-identical:</strong> Both use <code>TCP_NODELAY</code> and zero-copy kernel <code>sendfile()</code>, which is why Blood (<code>120 ms</code> <code>sys</code>) and C (<code>150 ms</code> <code>sys</code>) both beat our Rust <code>read()</code>/<code>write()</code> server (<code>200 ms</code> <code>sys</code>) on <code>64 KiB</code> CPU. C <code>darkhttpd</code> runs a single-threaded <code>poll()</code> loop and still executes access-log formatting to <code>/dev/null</code> plus fuller RFC/directory features, while Blood skips logging and keeps a warm 32-worker <code>PoolTasks</code> pool — explaining Blood&#x27;s lower latency/CPU, higher RSS (<code>2.78 MB</code> vs <code>1.01 MB</code>), and slower cold start (<code>5.81 ms</code> vs <code>3.72 ms</code>).</li>
+<li><strong>Loopback client cap:</strong> Python <code>ThreadPoolExecutor</code> tops out near <code>2,750 req/s</code> (<code>16–22%</code> server CPU on C/Blood/Rust), so <code>CPU ms / 1k reqs</code> is the fairest metric.</li>
+<li><strong>Binary size:</strong> <code>darkhttpd-blood</code> is <code>588 KB</code> stripped — <code>10.6×</code> larger than C <code>darkhttpd</code> (<code>55.6 KB</code>) and <code>1.52×</code> larger than Rust (<code>387.2 KB</code>).</li>
+<li><strong>Pre-alpha scope:</strong> <code>darkhttpd-blood</code> is a benchmark and verification artifact, not a production HTTP server.</li>
+</ul>
+      </article>
+    </main>
+    <footer class="site-footer">
+      <span>MIT License · Built by <a href="https://github.com/medlabib">@medlabib</a></span>
+      <span><a href="index.html">Overview</a> · <a href="benchmarks.html">Interactive benchmarks</a> · <a href="article.html">CLI article</a> · <a href="https://github.com/medlabib/bloodanything/blob/main/docs/darkhttpd.md">Markdown source</a></span>
+    </footer>
+  </div>
+</body>
+</html>

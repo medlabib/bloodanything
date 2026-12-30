@@ -23,9 +23,10 @@
   ],
   "blood": {
     "testedVersions": [
-      "0.0.26"
+      "0.0.26",
+      "0.0.28"
     ],
-    "notes": "Tested against the public pre-alpha Blood v0.0.26 compiler; compatibility with newer pre-1.0 Blood releases is not guaranteed."
+    "notes": "Tested against public pre-alpha Blood v0.0.26 (spotctl, cmdpal, core examples) and v0.0.28 (darkhttpd-blood); compatibility with newer pre-1.0 Blood releases is not guaranteed."
   },
   "platforms": [
     "linux",
@@ -88,6 +89,11 @@
     {
       "label": "Benchmark Article",
       "url": "https://medlabib.github.io/bloodanything/article.html",
+      "kind": "article"
+    },
+    {
+      "label": "darkhttpd Web Server Benchmark",
+      "url": "https://medlabib.github.io/bloodanything/darkhttpd.html",
       "kind": "article"
     },
     {

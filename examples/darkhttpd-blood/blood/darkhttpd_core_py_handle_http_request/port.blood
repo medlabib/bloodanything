@@ -1,0 +1,361 @@
+// Port of `darkhttpd_core.py::handle_http_request` (emikulic/darkhttpd HTTP/1.1 core).
+namespace ba.darkhttpd_core_py_handle_http_request;
+
+@derive(Eq, Show)
+pub struct PortError {
+    pub error_type: str
+    pub message: str
+}
+
+fn bad(msg: str) -> PortError {
+    PortError { error_type: "ValueError", message: msg.clone() }
+}
+
+fn json_quote(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + 8u64)
+    std.json.push_str_with(mut out, s, std.json.PutStrOptions { escape_del: false, escape_non_ascii: false })
+    out.to_str() ?? "\"\""
+}
+
+fn strict_u64(v: view std.json.Value) -> Option<u64> {
+    if v.is_bool() { return .None }
+    let .Some(n) = v.as_u64() else { return .None }
+    let enc = std.json.Value.encode(v.clone())
+    if enc.contains(".") || enc.contains("e") || enc.contains("E") || enc.starts_with("-") {
+        return .None
+    }
+    .Some(n)
+}
+
+fn mime_for_path(rel_path: str) -> str {
+    let b: [u8] = rel_path
+    let n = b.len()
+    let dot = n
+    let slash = n
+    let i: u64 = 0
+    while i < n {
+        if b[i] == '.' { dot = i }
+        if b[i] == '/' { slash = i }
+        i += 1
+    }
+    if dot == n || (slash != n && dot < slash) || dot + 1 >= n {
+        return "application/octet-stream"
+    }
+    let ext = std.text.ascii_lower_str(rel_path[dot + 1..n].clone())
+    match ext {
+        "jar" => "application/java-archive",
+        "json" => "application/json",
+        "jsonld" => "application/ld+json",
+        "webmanifest" => "application/manifest+json",
+        "pdf" => "application/pdf",
+        "rss" => "application/rss+xml",
+        "wasm" => "application/wasm",
+        "xhtml" | "xhtm" | "xht" => "application/xhtml+xml",
+        "dtd" => "application/xml-dtd",
+        "xsl" | "xml" => "application/xml",
+        "xslt" => "application/xslt+xml",
+        "zip" => "application/zip",
+        "aac" => "audio/aac",
+        "flac" => "audio/flac",
+        "m4a" => "audio/mp4",
+        "mp2" | "mp3" | "mpga" => "audio/mpeg",
+        "ogg" | "opus" | "oga" | "spx" => "audio/ogg",
+        "wav" => "audio/wav",
+        "weba" => "audio/webm",
+        "mka" => "audio/x-matroska",
+        "m3u" | "m3u8" => "audio/x-mpegurl",
+        "otf" => "font/otf",
+        "ttf" => "font/ttf",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "apng" => "image/apng",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "gif" => "image/gif",
+        "jpeg" | "jpe" | "jpg" | "jfif" => "image/jpeg",
+        "jxl" => "image/jxl",
+        "png" => "image/png",
+        "svg" | "svgz" => "image/svg+xml",
+        "ico" => "image/vnd.microsoft.icon",
+        "webp" => "image/webp",
+        "css" => "text/css",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "js" | "mjs" => "text/javascript",
+        "txt" | "asc" | "conf" | "log" => "text/plain",
+        "vtt" => "text/vtt",
+        "mp4" | "m4v" => "video/mp4",
+        "mpeg" | "mpe" | "mpg" => "video/mpeg",
+        "ogv" => "video/ogg",
+        "qt" | "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "avi" => "video/x-msvideo",
+        _ => "application/octet-stream",
+    }
+}
+
+fn hex_val(ch: u8) -> i32 {
+    if ch >= '0' && ch <= '9' { return (ch - '0').to_i32() }
+    if ch >= 'A' && ch <= 'F' { return (ch - 'A').to_i32() + 10 }
+    if ch >= 'a' && ch <= 'f' { return (ch - 'a').to_i32() + 10 }
+    -1
+}
+
+fn urldecode_bytes(raw: str) -> Vec<u8> {
+    let src: [u8] = raw
+    let n = src.len()
+    let out = std.bytes.Bytes.with_capacity(n)
+    let i: u64 = 0
+    while i < n {
+        if src[i] == '%' && i + 2 < n {
+            let hi = hex_val(src[i + 1])
+            let lo = hex_val(src[i + 2])
+            if hi >= 0 && lo >= 0 {
+                out.push_byte((hi * 16 + lo).to_u8())
+                i += 3
+                continue
+            }
+        }
+        out.push_byte(src[i])
+        i += 1
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn normalize_uri(url: str) -> str {
+    let u = url.clone()
+    let pos: u64 = if u.starts_with("http://") { 7u64 } else if u.starts_with("https://") { 8u64 } else { 0u64 }
+    if pos > 0u64 {
+        let s = u.find_from("/", pos) catch { NotFound => u.len() }
+        u = if s >= u.len() { "/" } else { u[s..u.len()].clone() }
+    }
+    let q = u.find("?") catch { NotFound => u.len() }
+    if q < u.len() { u = u[0..q].clone() }
+    let h = u.find("#") catch { NotFound => u.len() }
+    if h < u.len() { u = u[0..h].clone() }
+    u
+}
+
+fn sanitize_path(url: str) -> Option<str> {
+    let norm = normalize_uri(url)
+    if !norm.starts_with("/") { return .None }
+    let decoded = urldecode_bytes(norm)
+    let i: u64 = 0
+    while i < decoded.len() {
+        let c = decoded[i]
+        if c == 0u8 || c == '\\' { return .None }
+        i += 1
+    }
+    let text = std.text.from_utf8(decoded) catch { Malformed { .. } => return .None }
+    let parts: Vec<str> = []
+    for seg in text.split("/") {
+        if seg.is_empty() || seg == "." { continue }
+        if seg == ".." {
+            if parts.is_empty() { return .None }
+            let _ = parts.pop() catch { NotFound => return .None }
+        } else {
+            parts.push(seg.clone())
+        }
+    }
+    .Some(std.text.join(parts, "/"))
+}
+
+struct RangeSpec {
+    has_begin: bool
+    begin: u64
+    has_end: bool
+    end: u64
+}
+
+fn parse_range(hdr: str) -> Option<RangeSpec> {
+    if !hdr.starts_with("bytes=") { return .None }
+    let s = hdr[6..hdr.len()].trim()
+    let b: [u8] = s
+    let n = b.len()
+    let i: u64 = 0
+    while i < n && b[i] >= '0' && b[i] <= '9' { i += 1 }
+    if i == n || b[i] != '-' { return .None }
+    let has_begin = i > 0
+    let begin: u64 = if has_begin {
+        std.num.parse_u64(s[0..i]) catch {
+            Malformed { .. } => return .None,
+            std.Overflow => return .None,
+        }
+    } else { 0u64 }
+    let j = i + 1
+    let k = j
+    while k < n && b[k] >= '0' && b[k] <= '9' { k += 1 }
+    if k != n && b[k] != ',' { return .None }
+    let has_end = k > j
+    let end: u64 = if has_end {
+        std.num.parse_u64(s[j..k]) catch {
+            Malformed { .. } => return .None,
+            std.Overflow => return .None,
+        }
+    } else { 0u64 }
+    if !has_begin && !has_end { return .None }
+    .Some(RangeSpec { has_begin, begin, has_end, end })
+}
+
+fn encode_resp(
+    status: u64,
+    reason: str,
+    safe_path: str,
+    content_type: str,
+    content_length: u64,
+    range_start: u64,
+    range_end: u64,
+    content_range: str,
+    send_body: bool,
+    keep_alive: bool,
+) -> str {
+    let out = std.bytes.Bytes.with_capacity(224u64)
+    let opts = std.json.PutStrOptions { escape_del: false, escape_non_ascii: false }
+    out.push_str("{\"status\":")
+    out.push_u64(status)
+    out.push_str(",\"reason\":")
+    std.json.push_str_with(mut out, reason, opts)
+    out.push_str(",\"safe_path\":")
+    std.json.push_str_with(mut out, safe_path, opts)
+    out.push_str(",\"content_type\":")
+    std.json.push_str_with(mut out, content_type, opts)
+    out.push_str(",\"content_length\":")
+    out.push_u64(content_length)
+    out.push_str(",\"range_start\":")
+    out.push_u64(range_start)
+    out.push_str(",\"range_end\":")
+    out.push_u64(range_end)
+    out.push_str(",\"content_range\":")
+    std.json.push_str_with(mut out, content_range, opts)
+    out.push_str(",\"send_body\":")
+    out.push_str(if send_body { "true" } else { "false" })
+    out.push_str(",\"keep_alive\":")
+    out.push_str(if keep_alive { "true" } else { "false" })
+    out.push_str("}")
+    json_quote(out.to_str() ?? "{}")
+}
+
+pub fn dispatch(fn_name: str, args_json: str) -> str fails { PortError } {
+    if fn_name == "handle_http_request" {
+        return port_handle_http_request(args_json)?
+    }
+    fail PortError { error_type: "UnknownFunction", message: "unknown function: $fn_name" }
+}
+
+fn port_handle_http_request(args_json: str) -> str fails { PortError } {
+    let av = try { std.json.Value.parse(args_json)? } catch { _ => fail bad("invalid argument envelope") }
+    let payload = match av.at_view(0u64) {
+        .Some(v) => match v.as_str() {
+            .Some(s) => s,
+            .None => fail PortError { error_type: "TypeError", message: "expected str argument" },
+        },
+        .None => fail PortError { error_type: "TypeError", message: "missing argument 0" },
+    }
+    let req = try { std.json.Value.parse(payload)? } catch { _ => fail bad("invalid JSON payload") }
+    if !req.is_object() { fail bad("invalid request") }
+    let raw = match req.get_view("raw") {
+        .Some(v) => match v.as_str() { .Some(s) => s, .None => fail bad("invalid raw") },
+        .None => fail bad("invalid raw"),
+    }
+    let file_size: u64 = match req.get_view("file_size") {
+        .Some(v) => match strict_u64(v) { .Some(n) => n, .None => fail bad("invalid file_size") },
+        .None => 0u64,
+    }
+    let file_exists: bool = match req.get_view("file_exists") {
+        .Some(v) => match v.as_bool() { .Some(b) => b, .None => fail bad("invalid file_exists") },
+        .None => false,
+    }
+    let last_modified: str = match req.get_view("last_modified") {
+        .Some(v) => match v.as_str() { .Some(s) => s, .None => fail bad("invalid last_modified") },
+        .None => "",
+    }
+
+    let sep = raw.find("\r\n") catch { NotFound => raw.len() }
+    let line = if sep >= raw.len() { raw.clone() } else { raw[0..sep].clone() }
+    let tokens = line.split(" ")
+    if tokens.len() < 3u64 || !tokens[2].starts_with("HTTP/1.") {
+        return encode_resp(400u64, "Bad Request", "", "text/plain", 12u64, 0u64, 0u64, "", true, false)
+    }
+
+    let method = tokens[0].upper()
+    let url = tokens[1].clone()
+    let version = tokens[2].clone()
+
+    let conn_hdr = ""
+    let ims_hdr = ""
+    let range_hdr = ""
+    if sep < raw.len() {
+        for hline in raw[sep + 2..raw.len()].clone().split("\r\n") {
+            if hline.is_empty() { break }
+            let col = hline.find(":") catch { NotFound => hline.len() }
+            if col > 0u64 && col < hline.len() {
+                let k = std.text.ascii_lower_str(hline[0..col].trim())
+                let v = hline[col + 1..hline.len()].trim()
+                if k == "connection" { conn_hdr = std.text.ascii_lower_str(v) }
+                else if k == "if-modified-since" { ims_hdr = v.clone() }
+                else if k == "range" { range_hdr = v.clone() }
+            }
+        }
+    }
+
+    let keep_alive = if version == "HTTP/1.1" { conn_hdr != "close" } else { conn_hdr == "keep-alive" }
+
+    if method != "GET" && method != "HEAD" {
+        return encode_resp(501u64, "Not Implemented", "", "text/plain", 16u64, 0u64, 0u64, "", method != "HEAD", keep_alive)
+    }
+
+    let .Some(rel0) = sanitize_path(url) else {
+        return encode_resp(400u64, "Bad Request", "", "text/plain", 12u64, 0u64, 0u64, "", method != "HEAD", false)
+    }
+
+    let rel = rel0
+    if rel.is_empty() {
+        rel = "index.html"
+    } else if url.ends_with("/") {
+        rel.push("/index.html")
+    }
+
+    if !file_exists {
+        return encode_resp(404u64, "Not Found", rel, "text/plain", 10u64, 0u64, 0u64, "", method != "HEAD", keep_alive)
+    }
+
+    let ctype = mime_for_path(rel)
+    if !last_modified.is_empty() && ims_hdr == last_modified {
+        return encode_resp(304u64, "Not Modified", rel, ctype, 0u64, 0u64, 0u64, "", false, keep_alive)
+    }
+
+    if !range_hdr.is_empty() {
+        if parse_range(range_hdr) is .Some(rg) {
+            if file_size == 0u64 {
+                return encode_resp(416u64, "Range Not Satisfiable", rel, "text/plain", 22u64, 0u64, 0u64, "bytes */0", method != "HEAD", keep_alive)
+            }
+            let rs: u64 = 0u64
+            let re: u64 = file_size - 1u64
+            if rg.has_begin && rg.has_end {
+                rs = rg.begin
+                re = if rg.end < file_size { rg.end } else { file_size - 1u64 }
+            } else if rg.has_begin {
+                rs = rg.begin
+                re = file_size - 1u64
+            } else if rg.end == 0u64 {
+                rs = file_size
+                re = file_size - 1u64
+            } else if rg.end >= file_size {
+                rs = 0u64
+                re = file_size - 1u64
+            } else {
+                rs = file_size - rg.end
+                re = file_size - 1u64
+            }
+            if rs >= file_size || rs > re {
+                return encode_resp(416u64, "Range Not Satisfiable", rel, "text/plain", 22u64, 0u64, 0u64, "bytes */$file_size", method != "HEAD", keep_alive)
+            }
+            let clen = re - rs + 1u64
+            return encode_resp(206u64, "Partial Content", rel, ctype, clen, rs, re, "bytes $rs-$re/$file_size", method != "HEAD", keep_alive)
+        }
+    }
+
+    let end_idx = if file_size > 0u64 { file_size - 1u64 } else { 0u64 }
+    encode_resp(200u64, "OK", rel, ctype, file_size, 0u64, end_idx, "", method != "HEAD", keep_alive)
+}

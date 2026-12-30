@@ -1,0 +1,12 @@
+[package]
+name = "darkhttpd-rust"
+version = "0.1.0"
+edition = "2024"
+license = "ISC"
+
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

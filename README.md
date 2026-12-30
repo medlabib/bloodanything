@@ -11,7 +11,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-dc2626.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/rust-edition%202024-b7410e.svg" alt="Rust Edition 2024" />
-  <img src="https://img.shields.io/badge/blood-v0.0.26-991b1b.svg" alt="Blood v0.0.26" />
+  <img src="https://img.shields.io/badge/blood-v0.0.26%20%7C%20v0.0.28-991b1b.svg" alt="Blood v0.0.26 | v0.0.28" />
   <img src="https://img.shields.io/badge/targets-native%20cdylib%20%7C%20wasm32-7f1d1d.svg" alt="Targets: native cdylib | wasm32" />
   <img src="https://img.shields.io/badge/MCP-2026--07--28-450a0a.svg" alt="MCP 2026-07-28" />
 </p>
@@ -23,6 +23,7 @@
   <a href="#benchmarks">Benchmarks</a> ·
   <a href="https://medlabib.github.io/bloodanything/benchmarks.html">Interactive graph</a> ·
   <a href="https://medlabib.github.io/bloodanything/article.html">Benchmark article</a> ·
+  <a href="https://medlabib.github.io/bloodanything/darkhttpd.html">darkhttpd port</a> ·
   <a href="#examples">Examples</a> ·
   <a href="docs/cli-reference.md">CLI</a> ·
   <a href="docs/mcp-and-skills.md">MCP 2.0</a> ·
@@ -149,6 +150,21 @@ Both apps are full runnable CLIs with file/`stdin`/`stdout` I/O, config parsing,
 
 \*Blood `v0.0.26`'s `std.sys.write_text` performs atomic durable writes (`temp -> fsync -> renameat -> fsync`), verified with `strace`. Rust, `.NET`, Node, and Python use buffered writes with 0 `fsync` calls. On `cmdpal` `large_ops`, Blood's ABBA run stalled on disk `fsync` contention (`27,464 ms` wall, `3,058.5 ms` CPU); a quiet-disk repeat finished in `3,081.5 ms` wall and `3,041.7 ms` CPU. Default Blood builds target `x86-64-v3` with checked overflow; parity Rust builds add `-C target-cpu=x86-64-v3 -C overflow-checks=yes`. Shared runtime sizes: `.NET 10` `75.6 MB`, Node v22 `124.9 MB`, Python 3.12 `17.7 KB` launcher plus shared stdlib/`libpython`. Full tables are in each example's README.
 
+### HTTP/1.1 static web server (`darkhttpd-blood`, Blood `v0.0.28`, D1-D5 loopback TCP)
+
+Ported the core static-serving path of [`emikulic/darkhttpd`](https://github.com/emikulic/darkhttpd) (`darkhttpd/1.17.from.git` @ `71dd1e983d6b18b0d4cd6f80d07b7bb1e24c5df1`, ISC License) to Blood `0.0.28`, passing `7/7` E2E HTTP/1.1 parity tests across all six servers (plus `12/12` `gate --release`, `0` fuzz divergences, and `5.50x` core unit speedup: `4.0 µs` vs `22.0 µs`). See [`docs/darkhttpd.md`](https://medlabib.github.io/bloodanything/darkhttpd.html) for compiler catches (`worker_violation`, `linear_not_consumed`, `ffi: Ffi {}`) and caveats.
+
+| Server | Cold first `200 OK` | `1 KB` KA p50 (req/s) | `64 KiB` KA p50 | `c=16` `1 KB` CPU ms/1k (`VmRSS`) | `c=16` `64 KiB` CPU ms/1k (`req/s`) | Stripped ELF (`gzip -9`) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `darkhttpd-blood` (`0.0.28`) | `5.81 ms` | `186.9 µs` (`4,856`) | `201.9 µs` | `68.75 ms` (`2.78 MB`) | `79.17 ms` (`2,072.5`) | `588.2 KB` (`280.7 KB`) |
+| `darkhttpd-rust-parity` | `3.77 ms` | `188.9 µs` (`4,487`) | `207.0 µs` | `79.17 ms` (`1.84 MB`) | `100.00 ms` (`2,041.5`) | `389.7 KB` (`192.3 KB`) |
+| `darkhttpd-rust-default` | `3.77 ms` | `191.5 µs` (`3,900`) | `196.6 µs` | `75.00 ms` (`1.83 MB`) | `100.00 ms` (`1,973.6`) | `387.2 KB` (`191.4 KB`) |
+| `darkhttpd-c` (`gcc -O2`) | `3.72 ms` | `239.7 µs` (`3,796`) | `264.2 µs` | `87.50 ms` (`1.01 MB`) | `87.50 ms` (`1,978.8`) | `55.6 KB` (`23.0 KB`) |
+| `darkhttpd_node.mjs` (Node v22) | `130.15 ms` | `709.0 µs` (`1,166`) | `838.9 µs` | `475.00 ms` (`61.79 MB`) | `520.83 ms` (`1,559.7`) | `5.8 KB` + Node |
+| `darkhttpd_py.py` (Python 3.12) | `98.72 ms` | `44,008.1 µs` (`22.6`)\* | `746.1 µs` | `687.50 ms` (`17.23 MB`) | `953.12 ms` (`1,255.1`) | `4.8 KB` + Python |
+
+\*Python `44 ms` is Nagle + delayed ACK (`BaseHTTPRequestHandler.disable_nagle_algorithm = False`). Both Blood and C use `TCP_NODELAY` and `sendfile()` (vs Rust's `read()`/`write()`); C runs single-threaded `poll()` with access-log formatting to `/dev/null`, while Blood skips logging and keeps a warm 32-worker `PoolTasks` pool. Python's loopback client caps near `2,750 req/s` (`16–22%` server CPU on C/Blood/Rust).
+
 ## Examples
 
 | Example | Language | Target | Gate status | Tests |
@@ -160,6 +176,7 @@ Both apps are full runnable CLIs with file/`stdin`/`stdout` I/O, config parsing,
 | [`examples/powertoys-cmdpal-fuzzy/`](examples/powertoys-cmdpal-fuzzy/) | Python (+ C# PowerToys orig, Rust, TS) | Native C ABI (`cdylib` + `ctypes`) | `20/20` PASS (`0` fuzz div.) | `pytest -q`, `dotnet run --project csharp_orig -c Release -- --verify`, `node --experimental-strip-types --test fuzzy.test.mjs` |
 | [`examples/spotify-cli-app/`](examples/spotify-cli-app/) | Full CLI: Rust `librespot` orig, Rust parity, Blood ELF, TS, Python | Standalone CLI + Native C ABI core | `11/11` PASS (`0` fuzz div.) | `pytest -q` (5-variant E2E) and `bench_full_system.py` |
 | [`examples/powertoys-cmdpal-cli/`](examples/powertoys-cmdpal-cli/) | Full CLI: C# `.NET 10` (11 verbatim `Text/*.cs`), Rust, Rust parity, Blood ELF, TS, Python | Standalone CLI + Native C ABI core | `12/12` PASS (`0` fuzz div.) | `pytest -q` (6-binary E2E) and `bench_full_system.py` |
+| [`examples/darkhttpd-blood/`](examples/darkhttpd-blood/) | HTTP/1.1 Server: C `darkhttpd`, Blood `0.0.28`, Rust, Rust parity, Node v22, Python 3.12 | Standalone TCP ELF + Native C ABI core | `12/12` PASS (`0` fuzz div., 5.50x) | `pytest -q` (6-server E2E) and `bench_full_system.py` |
 
 ## MCP 2.0 server
 
@@ -178,6 +195,7 @@ It exposes `doctor`, `analyze`, `record`, `bridge`, `gate`, `fuzz`, `bench`, `li
 ## Documentation
 
 - [Live site (`medlabib.github.io/bloodanything`)](https://medlabib.github.io/bloodanything/): landing page, FAQ, and docs index
+- [`docs/darkhttpd.md`](https://medlabib.github.io/bloodanything/darkhttpd.html): porting `emikulic/darkhttpd` to Blood `v0.0.28` with loopback TCP benchmarks
 - [`docs/article.md`](https://medlabib.github.io/bloodanything/article.html): full write-up on porting `librespot` and PowerToys to Blood `v0.0.26`
 - [`docs/benchmarks.html`](https://medlabib.github.io/bloodanything/benchmarks.html): interactive Blood-themed D1-D5 benchmark graph dashboard
 - [`docs/architecture.md`](docs/architecture.md): crate layout, 5-stage gate, anti-cheat rules, ABI, and effect replay

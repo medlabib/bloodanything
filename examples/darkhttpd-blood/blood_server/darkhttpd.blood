@@ -1,0 +1,541 @@
+/// Standalone HTTP/1.1 static web server ported from emikulic/darkhttpd to Blood 0.0.28.
+namespace darkhttpd_blood
+
+const VERSION: str = "darkhttpd-blood/0.1.0"
+const LOOPBACK_IPV4: u32 = 0x7f000001u32
+const S_IFMT: u16 = 0xF000u16
+const S_IFREG: u16 = 0x8000u16
+
+/// Returns the MIME type for a path matching emikulic/darkhttpd's default_extension_map.
+pub fn mime_for_path(path: str) -> str {
+    let b: [u8] = path
+    let n = b.len()
+    let dot: u64 = n
+    let slash: u64 = n
+    let i: u64 = 0
+    while i < n {
+        let ch = b[i]
+        if ch == '.' { dot = i }
+        if ch == '/' { slash = i }
+        i += 1
+    }
+    if dot == n || (slash != n && dot < slash) || dot + 1 >= n {
+        return "application/octet-stream"
+    }
+    let ext = std.text.ascii_lower_str(path[dot + 1..n].clone())
+    match ext {
+        "jar" => "application/java-archive",
+        "json" => "application/json",
+        "jsonld" => "application/ld+json",
+        "webmanifest" => "application/manifest+json",
+        "pdf" => "application/pdf",
+        "rss" => "application/rss+xml",
+        "wasm" => "application/wasm",
+        "xhtml" | "xhtm" | "xht" => "application/xhtml+xml",
+        "dtd" => "application/xml-dtd",
+        "xsl" | "xml" => "application/xml",
+        "xslt" => "application/xslt+xml",
+        "zip" => "application/zip",
+        "aac" => "audio/aac",
+        "flac" => "audio/flac",
+        "m4a" => "audio/mp4",
+        "mp2" | "mp3" | "mpga" => "audio/mpeg",
+        "ogg" | "opus" | "oga" | "spx" => "audio/ogg",
+        "wav" => "audio/wav",
+        "weba" => "audio/webm",
+        "mka" => "audio/x-matroska",
+        "m3u" | "m3u8" => "audio/x-mpegurl",
+        "otf" => "font/otf",
+        "ttf" => "font/ttf",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "apng" => "image/apng",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "gif" => "image/gif",
+        "jpeg" | "jpe" | "jpg" | "jfif" => "image/jpeg",
+        "jxl" => "image/jxl",
+        "png" => "image/png",
+        "svg" | "svgz" => "image/svg+xml",
+        "ico" => "image/vnd.microsoft.icon",
+        "webp" => "image/webp",
+        "css" => "text/css",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "js" | "mjs" => "text/javascript",
+        "txt" | "asc" | "conf" | "log" => "text/plain",
+        "vtt" => "text/vtt",
+        "mp4" | "m4v" => "video/mp4",
+        "mpeg" | "mpe" | "mpg" => "video/mpeg",
+        "ogv" => "video/ogg",
+        "qt" | "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "avi" => "video/x-msvideo",
+        _ => "application/octet-stream",
+    }
+}
+
+fn hex_val(ch: u8) -> i32 {
+    if ch >= '0' && ch <= '9' { return (ch - '0').to_i32() }
+    if ch >= 'A' && ch <= 'F' { return (ch - 'A').to_i32() + 10 }
+    if ch >= 'a' && ch <= 'f' { return (ch - 'a').to_i32() + 10 }
+    -1
+}
+
+/// Percent-decodes URL bytes matching darkhttpd urldecode().
+pub fn urldecode_bytes(raw: [u8]) -> Vec<u8> {
+    let n = raw.len()
+    let out = std.bytes.Bytes.with_capacity(n)
+    let i: u64 = 0
+    while i < n {
+        if raw[i] == '%' && i + 2 < n {
+            let hi = hex_val(raw[i + 1])
+            let lo = hex_val(raw[i + 2])
+            if hi >= 0 && lo >= 0 {
+                out.push_byte((hi * 16 + lo).to_u8())
+                i += 3
+                continue
+            }
+        }
+        out.push_byte(raw[i])
+        i += 1
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Strips scheme/authority on absolute-form URIs and strips query/fragment.
+fn normalize_uri(raw_url: str) -> str {
+    let u = raw_url.clone()
+    let pos: u64 = if u.starts_with("http://") {
+        7
+    } else if u.starts_with("https://") {
+        8
+    } else {
+        0
+    }
+    if pos > 0 {
+        let s = u.find_from("/", pos) catch { NotFound => u.len() }
+        u = if s >= u.len() { "/" } else { u[s..u.len()].clone() }
+    }
+    let q = u.find("?") catch { NotFound => u.len() }
+    if q < u.len() { u = u[0..q].clone() }
+    let h = u.find("#") catch { NotFound => u.len() }
+    if h < u.len() { u = u[0..h].clone() }
+    u
+}
+
+/// Rejects NUL bytes, backslashes, non-leading-slash paths, and `..` escapes above root.
+pub fn sanitize_uri(raw_url: str) -> Option<str> {
+    let norm = normalize_uri(raw_url)
+    if !norm.starts_with("/") { return .None }
+    let decoded = urldecode_bytes(norm)
+    let i: u64 = 0
+    while i < decoded.len() {
+        let c = decoded[i]
+        if c == 0u8 || c == '\\' { return .None }
+        i += 1
+    }
+    let text = std.text.from_utf8(decoded) catch { Malformed { .. } => return .None }
+    let parts: Vec<str> = []
+    for seg in text.split("/") {
+        if seg.is_empty() || seg == "." { continue }
+        if seg == ".." {
+            if parts.is_empty() { return .None }
+            let _ = parts.pop() catch { NotFound => return .None }
+        } else {
+            parts.push(seg.clone())
+        }
+    }
+    let out = std.text.join(parts, "/")
+    if out.is_empty() {
+        out = "index.html"
+    } else if norm.ends_with("/") {
+        out.push("/index.html")
+    }
+    .Some(out)
+}
+
+@derive(Eq)
+struct RangeSpec {
+    has_begin: bool
+    begin: u64
+    has_end: bool
+    end: u64
+}
+
+fn parse_range(hdr: str) -> Option<RangeSpec> {
+    if !hdr.starts_with("bytes=") { return .None }
+    let s = hdr[6..hdr.len()].trim()
+    let b: [u8] = s
+    let n = b.len()
+    let i: u64 = 0
+    while i < n && b[i] >= '0' && b[i] <= '9' { i += 1 }
+    if i == n || b[i] != '-' { return .None }
+    let has_begin = i > 0
+    let begin: u64 = if has_begin {
+        std.num.parse_u64(s[0..i]) catch {
+            Malformed { .. } => return .None,
+            std.Overflow => return .None,
+        }
+    } else {
+        0u64
+    }
+    let j = i + 1
+    let k = j
+    while k < n && b[k] >= '0' && b[k] <= '9' { k += 1 }
+    if k != n && b[k] != ',' { return .None }
+    let has_end = k > j
+    let end: u64 = if has_end {
+        std.num.parse_u64(s[j..k]) catch {
+            Malformed { .. } => return .None,
+            std.Overflow => return .None,
+        }
+    } else {
+        0u64
+    }
+    if !has_begin && !has_end { return .None }
+    .Some(RangeSpec { has_begin, begin, has_end, end })
+}
+
+fn find_header_end(buf: [u8], filled: u64) -> Option<u64> {
+    if filled < 4 { return .None }
+    let i: u64 = 0
+    while i + 3 < filled {
+        if buf[i] == '\r' && buf[i + 1] == '\n' && buf[i + 2] == '\r' && buf[i + 3] == '\n' {
+            return .Some(i + 4)
+        }
+        i += 1
+    }
+    .None
+}
+
+fn send_simple(
+    fd: std.os.Fd,
+    code: u64,
+    reason: str,
+    body: str,
+    send_body: bool,
+    keep_alive: bool,
+    extra: str,
+) needs { std.os.Libc } fails { std.os.Errno } {
+    let out = std.bytes.Bytes.with_capacity(256)
+    out.push_str("HTTP/1.1 ")
+    out.push_u64(code)
+    out.push_str(" ")
+    out.push_str(reason)
+    out.push_str("\r\nServer: ")
+    out.push_str(VERSION)
+    out.push_str("\r\nContent-Type: text/plain\r\nContent-Length: ")
+    out.push_u64(body.len())
+    out.push_str("\r\nConnection: ")
+    out.push_str(if keep_alive { "keep-alive" } else { "close" })
+    out.push_str("\r\n")
+    out.push_str(extra)
+    out.push_str("\r\n")
+    if send_body && !body.is_empty() {
+        out.push_str(body)
+    }
+    std.os.send_all(fd, out.view_of())?
+}
+
+fn send_file_all(
+    sock: std.os.Fd,
+    file: std.os.Fd,
+    offset: u64,
+    len: u64,
+) needs { std.os.Libc } fails { std.os.Errno } {
+    let off = offset
+    let rem = len
+    let sb = std.os.Fd.borrow(sock)
+    let fb = std.os.Fd.borrow(file)
+    while rem > 0 {
+        let sent = std.os.sendfile(sb, fb, off, rem)?
+        if sent == 0 { break }
+        off += sent
+        rem -= sent
+    }
+}
+
+fn serve_file(
+    sock: std.os.Fd,
+    root: str,
+    rel: str,
+    range_hdr: str,
+    send_body: bool,
+    keep_alive: bool,
+) needs { std.os.Libc } fails { std.os.Errno } {
+    let full = std.path.join(root, rel)
+    let full_bytes: [u8] = full
+    let opened = try std.os.open_bytes(full_bytes, std.os.O_RDONLY, 0u32)
+    let .Ok(file) = opened else {
+        send_simple(sock, 404, "Not Found", "Not Found\n", send_body, keep_alive, "")?
+        return
+    }
+    defer { let _ = try std.os.close(move file) }
+
+    let st = std.os.Fd.fstat(file)?
+    let mode = std.sys.stat_mode(st)
+    if (mode & S_IFMT) != S_IFREG {
+        send_simple(sock, 404, "Not Found", "Not Found\n", send_body, keep_alive, "")?
+        return
+    }
+    let size_i = std.sys.stat_size(st)
+    let total: u64 = if size_i > 0 { size_i.to_u64() } else { 0u64 }
+    let ctype = mime_for_path(rel)
+
+    let code: u64 = 200
+    let reason = "OK"
+    let rs: u64 = 0
+    let rlen: u64 = total
+    let extra = ""
+
+    if !range_hdr.is_empty() {
+        if parse_range(range_hdr) is .Some(rg) {
+            if total == 0 {
+                send_simple(sock, 416, "Range Not Satisfiable", "Range Not Satisfiable\n", send_body, keep_alive, "Content-Range: bytes */0\r\n")?
+                return
+            }
+            let r_start: u64 = 0
+            let r_end: u64 = total - 1
+            if rg.has_begin && rg.has_end {
+                r_start = rg.begin
+                r_end = if rg.end < total { rg.end } else { total - 1 }
+            } else if rg.has_begin {
+                r_start = rg.begin
+                r_end = total - 1
+            } else if rg.end == 0 {
+                r_start = total
+                r_end = total - 1
+            } else if rg.end >= total {
+                r_start = 0
+                r_end = total - 1
+            } else {
+                r_start = total - rg.end
+                r_end = total - 1
+            }
+            if r_start >= total || r_start > r_end {
+                send_simple(sock, 416, "Range Not Satisfiable", "Range Not Satisfiable\n", send_body, keep_alive, "Content-Range: bytes */$total\r\n")?
+                return
+            }
+            code = 206
+            reason = "Partial Content"
+            rs = r_start
+            rlen = r_end - r_start + 1
+            extra = "Content-Range: bytes $r_start-$r_end/$total\r\n"
+        }
+    }
+
+    let hdr = std.bytes.Bytes.with_capacity(256)
+    hdr.push_str("HTTP/1.1 ")
+    hdr.push_u64(code)
+    hdr.push_str(" ")
+    hdr.push_str(reason)
+    hdr.push_str("\r\nServer: ")
+    hdr.push_str(VERSION)
+    hdr.push_str("\r\nAccept-Ranges: bytes\r\nContent-Type: ")
+    hdr.push_str(ctype)
+    hdr.push_str("\r\nContent-Length: ")
+    hdr.push_u64(rlen)
+    hdr.push_str("\r\nConnection: ")
+    hdr.push_str(if keep_alive { "keep-alive" } else { "close" })
+    hdr.push_str("\r\n")
+    hdr.push_str(extra)
+    hdr.push_str("\r\n")
+    std.os.send_all(sock, hdr.view_of())?
+
+    if send_body && rlen > 0 {
+        send_file_all(sock, file, rs, rlen)?
+    }
+}
+
+fn handle_client(move client: std.os.Fd, root: str) needs { std.os.Libc } {
+    defer { let _ = try std.os.close(move client) }
+    let _ = try std.os.set_option(client, std.os.IPPROTO_TCP, std.os.TCP_NODELAY, 1)
+
+    let buf: Vec<u8> = Vec.filled(8192u64, 0u8)
+    let filled: u64 = 0
+
+    loop {
+        let hdr_end_opt: Option<u64> = find_header_end(buf.view_of(), filled)
+        while hdr_end_opt is .None {
+            if filled >= buf.len() {
+                let _ = try send_simple(client, 400, "Bad Request", "Bad Request\n", true, false, "")
+                return
+            }
+            let got = std.os.recv(client, mut buf.slice_mut(filled, buf.len())) catch { _ => return }
+            if got == 0 { return }
+            filled += got
+            hdr_end_opt = find_header_end(buf.view_of(), filled)
+        }
+        let .Some(hdr_end) = hdr_end_opt else { return }
+
+        let raw_hdr = std.text.from_utf8_slice(buf[0..hdr_end - 4]) catch {
+            Malformed { .. } => {
+                let _ = try send_simple(client, 400, "Bad Request", "Bad Request\n", true, false, "")
+                return
+            }
+        }
+
+        let lines = raw_hdr.lines()
+        if lines.is_empty() {
+            let _ = try send_simple(client, 400, "Bad Request", "Bad Request\n", true, false, "")
+            return
+        }
+        let req_line = lines[0].trim()
+        let parts = req_line.split(" ")
+        if parts.len() < 3 || !parts[2].starts_with("HTTP/1.") {
+            let _ = try send_simple(client, 400, "Bad Request", "Bad Request\n", true, false, "")
+            return
+        }
+        let method = parts[0].upper()
+        let url = parts[1].clone()
+        let ver = parts[2].clone()
+
+        let keep_alive = ver == "HTTP/1.1"
+        let range_hdr = ""
+        let li: u64 = 1
+        while li < lines.len() {
+            let hline = lines[li].trim()
+            if hline.is_empty() { break }
+            let col = hline.find(":") catch { NotFound => hline.len() }
+            if col > 0 && col < hline.len() {
+                let key = std.text.ascii_lower_str(hline[0..col].trim())
+                let val = hline[col + 1..hline.len()].trim()
+                if key == "connection" {
+                    let vl = std.text.ascii_lower_str(val)
+                    if vl == "close" {
+                        keep_alive = false
+                    } else if vl == "keep-alive" {
+                        keep_alive = true
+                    }
+                } else if key == "range" {
+                    range_hdr = val.clone()
+                }
+            }
+            li += 1
+        }
+
+        let send_body = method != "HEAD"
+        let ok: bool = true
+        if method != "GET" && method != "HEAD" {
+            let r = try send_simple(client, 501, "Not Implemented", "Not Implemented\n", send_body, keep_alive, "")
+            ok = r.is_ok()
+        } else if sanitize_uri(url) is .Some(rel) {
+            let r = try serve_file(client, root, rel, range_hdr, send_body, keep_alive)
+            ok = r.is_ok()
+        } else {
+            keep_alive = false
+            let r = try send_simple(client, 400, "Bad Request", "Bad Request\n", send_body, false, "")
+            ok = r.is_ok()
+        }
+
+        if !ok || !keep_alive { return }
+
+        if hdr_end < filled {
+            let rem = filled - hdr_end
+            let j: u64 = 0
+            while j < rem {
+                buf[j] = buf[hdr_end + j]
+                j += 1
+            }
+            filled = rem
+        } else {
+            filled = 0
+        }
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.os.Errno, std.Malformed } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let i: u64 = 0
+        while i < args.len() {
+            if args[i] == "--version" {
+                std.sys.Stdio.write_out("$VERSION\n")?
+                return 0
+            }
+            i += 1
+        }
+        let root = if args.len() > 0 { args[0].clone() } else { "." }
+        let port: u16 = 8080u16
+        let ai: u64 = 1
+        while ai < args.len() {
+            if args[ai] == "--port" && ai + 1 < args.len() {
+                port = (std.num.parse_u64(args[ai + 1]) catch {
+                    Malformed { .. } => 8080u64,
+                    std.Overflow => 8080u64,
+                }).to_u16()
+                ai += 2
+            } else {
+                ai += 1
+            }
+        }
+        let listener = std.os.tcp_listen(LOOPBACK_IPV4, port, 1024)?
+        defer { let _ = try std.os.close(move listener) }
+
+        let ch: std.sync.Channel<std.os.Fd> = std.sync.Channel.new(256)
+        scope(max_concurrency = 32) {
+            let workers: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+            let w: u64 = 0
+            while w < 32 {
+                workers.push(fork {
+                    while true {
+                        let conn = ch.recv() catch { _ => break }
+                        handle_client(move conn, root)
+                    }
+                })
+                w += 1
+            }
+            while true {
+                let conn = std.os.accept(listener) catch { _ => break }
+                match ch.send(move conn) {
+                    .Ok(()) => (),
+                    .Err(.Closed { item }) => {
+                        let _ = try std.os.close(move item)
+                        break
+                    }
+                    .Err(.Full { item }) => {
+                        let _ = try std.os.close(move item)
+                    }
+                }
+            }
+            std.sync.Channel.close(ch)
+            for t in move workers {
+                std.tasks.Task.join_ok(move t)
+            }
+        }
+        std.sync.Channel.close_drain(move ch) { move fd => let _ = try std.os.close(move fd) }
+        0
+    }
+}
+
+test "mime_for_path matches darkhttpd table" {
+    assert mime_for_path("index.html") == "text/html"
+    assert mime_for_path("app.mjs") == "text/javascript"
+    assert mime_for_path("icon.svg") == "image/svg+xml"
+    assert mime_for_path("data.JSON") == "application/json"
+    assert mime_for_path("unknown.xyz") == "application/octet-stream"
+    assert mime_for_path("noext") == "application/octet-stream"
+}
+
+test "sanitize_uri blocks traversal and decodes percent escapes" {
+    assert sanitize_uri("/") == .Some("index.html")
+    assert sanitize_uri("/hello%20world.txt") == .Some("hello world.txt")
+    assert sanitize_uri("/sub/../small.txt") == .Some("small.txt")
+    assert sanitize_uri("/../../etc/passwd") == .None
+    assert sanitize_uri("/%2e%2e/%2e%2e/etc/passwd") == .None
+    assert sanitize_uri("/foo%00bar") == .None
+    assert sanitize_uri("http://127.0.0.1:8080/style.css?v=1") == .Some("style.css")
+}
+
+test "parse_range handles closed open and suffix ranges" {
+    let .Some(r1) = parse_range("bytes=0-99") else { assert false; return }
+    assert r1.has_begin && r1.begin == 0 && r1.has_end && r1.end == 99
+    let .Some(r2) = parse_range("bytes=100-") else { assert false; return }
+    assert r2.has_begin && r2.begin == 100 && !r2.has_end
+    let .Some(r3) = parse_range("bytes=-64") else { assert false; return }
+    assert !r3.has_begin && r3.has_end && r3.end == 64
+    assert parse_range("items=0-5") == .None
+    assert parse_range("bytes=-") == .None
+}

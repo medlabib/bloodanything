@@ -1,0 +1,8 @@
+Package {
+    name: "darkhttpd_blood"
+    src: "."
+    entry: "darkhttpd_blood.main"
+    caps: [.Env, .Fs, .Net, .Stdio, .Scheduler]
+    ffi: Ffi {}
+    test_caps: []
+}

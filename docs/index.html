@@ -525,6 +525,7 @@
           <li><a href="index.html" aria-current="page">Overview</a></li>
           <li><a href="benchmarks.html">Benchmarks</a></li>
           <li><a href="article.html">Article</a></li>
+          <li><a href="darkhttpd.html">darkhttpd</a></li>
           <li><a href="https://github.com/medlabib/bloodanything/blob/main/docs/cli-reference.md">CLI</a></li>
           <li><a href="https://github.com/medlabib/bloodanything/blob/main/docs/mcp-and-skills.md">MCP 2.0</a></li>
           <li><a href="https://github.com/medlabib/bloodanything">GitHub</a></li>
@@ -536,7 +537,7 @@
       <section class="hero" aria-labelledby="main-heading">
         <div>
           <div class="badges">
-            <span class="badge badge-blood">Blood v0.0.26 tested</span>
+            <span class="badge badge-blood">Blood v0.0.26 / v0.0.28 tested</span>
             <span class="badge">Rust Edition 2024</span>
             <span class="badge">MIT License</span>
             <span class="badge">MCP 2026-07-28</span>
@@ -549,7 +550,8 @@
           </p>
           <div class="actions">
             <a href="benchmarks.html" class="btn btn-primary">Explore D1–D5 benchmarks</a>
-            <a href="article.html" class="btn">Read benchmark article</a>
+            <a href="darkhttpd.html" class="btn">Read darkhttpd TCP port</a>
+            <a href="article.html" class="btn">Read CLI article</a>
             <a href="https://github.com/medlabib/bloodanything" class="btn">View on GitHub</a>
           </div>
         </div>
@@ -620,7 +622,7 @@ $BIN lift examples/py-json-normalizer normalizer_py_normalize_record --dry-run</
         <h2 id="bench-heading">Full-app D1–D5 benchmark summary</h2>
         <p class="sub">
           Measured on Linux <code>x86_64</code> (4 vCPU, Blood <code>v0.0.26</code>, Rust <code>1.100.0</code>, <code>.NET 10.0.115</code>, Node <code>v22.23.5</code>, Python <code>3.12.16</code>).
-          See the <a href="benchmarks.html">interactive benchmark graph</a> and <a href="article.html">full write-up</a> for methodology and <code>fsync</code> caveats.
+          See the <a href="benchmarks.html">interactive benchmark graph</a>, <a href="article.html">CLI write-up</a>, and <a href="darkhttpd.html"><code>darkhttpd</code> HTTP/1.1 TCP port</a> (Blood <code>v0.0.28</code>) for methodology and caveats.
         </p>
         <div tabindex="0" role="region" aria-labelledby="bench-caption" class="table-wrapper">
           <table>
@@ -648,6 +650,13 @@ $BIN lift examples/py-json-normalizer normalizer_py_normalize_record --dry-run</
                 <td>Blood <code>3.83 s</code> CPU (<code>3.92 s</code> wall) vs Rust <code>4.30 s</code>, .NET <code>5.93 s</code>, Node <code>14.69 s</code>, Python <code>169.45 s</code></td>
                 <td>Blood <code>9.36 ms</code> (<code>61.1 MB</code>) vs Rust <code>10.77 ms</code> (<code>81.8 MB</code>), .NET <code>11.59 ms</code> (<code>111.9 MB</code>)</td>
                 <td>Blood <code>372 KB</code> (<code>188 KB</code>) vs Rust <code>463 KB</code> (<code>257 KB</code>)</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="darkhttpd.html">darkhttpd</a> (HTTP/1.1 TCP)</th>
+                <td>Blood <code>5.81 ms</code> vs C <code>3.72 ms</code>, Rust <code>3.77 ms</code>, Py <code>98.7 ms</code>, Node <code>130.2 ms</code></td>
+                <td><code>c=16</code> <code>1 KB</code>: Blood <code>68.75 ms</code>/1k vs Rust <code>75.0 ms</code>, C <code>87.5 ms</code></td>
+                <td><code>1 KB</code> KA: Blood <code>186.9 µs</code> (<code>2.78 MB</code>) vs Rust <code>188.9 µs</code>, C <code>239.7 µs</code></td>
+                <td>Blood <code>588 KB</code> (<code>281 KB</code>) vs Rust <code>387 KB</code>, C <code>55.6 KB</code></td>
               </tr>
             </tbody>
           </table>
@@ -709,6 +718,12 @@ $BIN lift examples/py-json-normalizer normalizer_py_normalize_record --dry-run</
                 <td>Full CLI (6 variants)</td>
                 <td>Standalone ELF + Native C ABI core</td>
                 <td><code>12/12</code> PASS (25.02x unit)</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://github.com/medlabib/bloodanything/tree/main/examples/darkhttpd-blood">darkhttpd-blood</a></th>
+                <td>HTTP/1.1 server (6 servers, <code>0.0.28</code>)</td>
+                <td>Standalone TCP ELF + Native C ABI core</td>
+                <td><code>12/12</code> PASS (5.50x unit, <code>7/7</code> E2E)</td>
               </tr>
             </tbody>
           </table>

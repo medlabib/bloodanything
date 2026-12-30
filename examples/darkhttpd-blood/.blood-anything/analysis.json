@@ -1,0 +1,1455 @@
+{
+  "schema_version": 1,
+  "project_root": "/home/antigravity/medlabib/bloodanything/examples/darkhttpd-blood",
+  "lang": "python",
+  "profiled": false,
+  "profile_command": null,
+  "units": [
+    {
+      "unit_id": "darkhttpd_core.py::handle_http_request",
+      "slug": "darkhttpd_core_py_handle_http_request",
+      "lang": "python",
+      "file": "darkhttpd_core.py",
+      "symbol": "handle_http_request",
+      "start_line": 189,
+      "end_line": 405,
+      "loc": 217,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "ValueError",
+        "headers.get",
+        "headers.get(\"connection\", \"\").lower",
+        "hline.find",
+        "hline[:col].strip",
+        "hline[:col].strip().lower",
+        "hline[col + 1 :].strip",
+        "isinstance",
+        "json.dumps",
+        "json.loads",
+        "len",
+        "line.split",
+        "mime_for_path",
+        "parse_range_header",
+        "raw.find",
+        "raw[sep + 2 :].split",
+        "req.get",
+        "sanitize_path",
+        "tokens[0].upper",
+        "tokens[2].startswith",
+        "url.endswith"
+      ],
+      "external_imports": [
+        "import json"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 260.4,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "handle_http_request",
+          "start_line": 189,
+          "end_line": 405,
+          "params": [
+            {
+              "name": "payload_json",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "darkhttpd_py.py::make_handler",
+      "slug": "darkhttpd_py_py_make_handler",
+      "lang": "python",
+      "file": "darkhttpd_py.py",
+      "symbol": "make_handler",
+      "start_line": 13,
+      "end_line": 107,
+      "loc": 95,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "extra.items",
+        "f.read",
+        "f.seek",
+        "full.is_file",
+        "full.open",
+        "full.stat",
+        "len",
+        "max",
+        "mime_for_path",
+        "min",
+        "parse_range_header",
+        "sanitize_path",
+        "self._handle",
+        "self._send_simple",
+        "self.end_headers",
+        "self.headers.get",
+        "self.path.split",
+        "self.path.split(\"?\", 1)[0].endswith",
+        "self.send_header",
+        "self.send_response",
+        "self.wfile.write",
+        "str"
+      ],
+      "external_imports": [
+        "from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer",
+        "from pathlib import Path",
+        "import sys",
+        "from darkhttpd_core import mime_for_path, parse_range_header, sanitize_path"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 57.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "make_handler",
+          "start_line": 13,
+          "end_line": 107,
+          "params": [
+            {
+              "name": "root",
+              "source_type": "Path",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "Any",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "darkhttpd_core.py::parse_range_header",
+      "slug": "darkhttpd_core_py_parse_range_header",
+      "lang": "python",
+      "file": "darkhttpd_core.py",
+      "symbol": "parse_range_header",
+      "start_line": 163,
+      "end_line": 186,
+      "loc": 24,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "int",
+        "len",
+        "ord",
+        "val.startswith",
+        "val[6:].strip"
+      ],
+      "external_imports": [
+        "import json"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 28.8,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "parse_range_header",
+          "start_line": 163,
+          "end_line": 186,
+          "params": [
+            {
+              "name": "val",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "tuple[bool, bool, int, bool, int]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "darkhttpd_node.mjs::sanitize",
+      "slug": "darkhttpd_node_mjs_sanitize",
+      "lang": "javascript",
+      "file": "darkhttpd_node.mjs",
+      "symbol": "sanitize",
+      "start_line": 88,
+      "end_line": 120,
+      "loc": 33,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "dec.includes",
+        "dec.split",
+        "decodeURIComponent",
+        "parts.join",
+        "parts.pop",
+        "parts.push",
+        "u.endsWith",
+        "u.indexOf",
+        "u.slice",
+        "u.startsWith"
+      ],
+      "external_imports": [
+        "import http from \"node:http\";",
+        "import fs from \"node:fs\";",
+        "import path from \"node:path\";"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 28.285714285714285,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "sanitize",
+          "start_line": 88,
+          "end_line": 120,
+          "params": [
+            {
+              "name": "rawUrl",
+              "source_type": "unknown",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "unknown",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "gen_www.py::generate",
+      "slug": "gen_www_py_generate",
+      "lang": "python",
+      "file": "gen_www.py",
+      "symbol": "generate",
+      "start_line": 8,
+      "end_line": 42,
+      "loc": 35,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "(root / \"app.js\").write_text",
+        "(root / \"data.json\").write_text",
+        "(root / \"hello world.txt\").write_text",
+        "(root / \"icon.svg\").write_text",
+        "(root / \"index.html\").write_text",
+        "(root / \"large.bin\").write_bytes",
+        "(root / \"medium.bin\").write_bytes",
+        "(root / \"small.txt\").write_text",
+        "(root / \"style.css\").write_text",
+        "(root / \"unknown.xyz\").write_bytes",
+        "buf.extend",
+        "bytearray",
+        "bytes",
+        "range",
+        "root.mkdir",
+        "z.to_bytes"
+      ],
+      "external_imports": [
+        "from pathlib import Path",
+        "import sys"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 28.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "generate",
+          "start_line": 8,
+          "end_line": 42,
+          "params": [
+            {
+              "name": "root",
+              "source_type": "Path",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "darkhttpd_core.py::sanitize_path",
+      "slug": "darkhttpd_core_py_sanitize_path",
+      "lang": "python",
+      "file": "darkhttpd_core.py",
+      "symbol": "sanitize_path",
+      "start_line": 129,
+      "end_line": 151,
+      "loc": 23,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "\"/\".join",
+        "decoded.decode",
+        "norm.startswith",
+        "normalize_uri",
+        "parts.append",
+        "parts.pop",
+        "text.split",
+        "urldecode_bytes"
+      ],
+      "external_imports": [
+        "import json"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 27.6,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "sanitize_path",
+          "start_line": 129,
+          "end_line": 151,
+          "params": [
+            {
+              "name": "url",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "tuple[bool, str]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "darkhttpd_core.py::urldecode_bytes",
+      "slug": "darkhttpd_core_py_urldecode_bytes",
+      "lang": "python",
+      "file": "darkhttpd_core.py",
+      "symbol": "urldecode_bytes",
+      "start_line": 93,
+      "end_line": 108,
+      "loc": 16,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "_hex_val",
+        "bytearray",
+        "bytes",
+        "len",
+        "out.append",
+        "raw.encode"
+      ],
+      "external_imports": [
+        "import json"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 19.2,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "urldecode_bytes",
+          "start_line": 93,
+          "end_line": 108,
+          "params": [
+            {
+              "name": "raw",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "bytes",
+          "return_blood_type": "Vec<u8>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "bench_full_system.py::main",
+      "slug": "bench_full_system_py_main",
+      "lang": "python",
+      "file": "bench_full_system.py",
+      "symbol": "main",
+      "start_line": 196,
+      "end_line": 252,
+      "loc": 57,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "(WWW / \"index.html\").read_bytes",
+        "(WWW / \"large.bin\").read_bytes",
+        "(WWW / \"medium.bin\").read_bytes",
+        "bench_cold_start",
+        "bench_concurrent",
+        "bench_keepalive_latency",
+        "bin_footprint",
+        "free_port",
+        "hashlib.sha256",
+        "hashlib.sha256(index_b).hexdigest",
+        "hashlib.sha256(large_b[4096:8192]).hexdigest",
+        "hashlib.sha256(med_b).hexdigest",
+        "json.dumps",
+        "len",
+        "out.write_text",
+        "print",
+        "proc.kill",
+        "proc.terminate",
+        "proc.wait",
+        "str",
+        "subprocess.Popen",
+        "wait_http"
+      ],
+      "external_imports": [
+        "import concurrent.futures",
+        "import gzip",
+        "import hashlib",
+        "import http.client",
+        "import json",
+        "import os",
+        "from pathlib import Path",
+        "import shutil",
+        "import socket",
+        "import statistics",
+        "import subprocess",
+        "import sys",
+        "import tempfile",
+        "import time"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 15.200000000000001,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "main",
+          "start_line": 196,
+          "end_line": 252,
+          "params": [],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "bench_full_system.py::bench_concurrent",
+      "slug": "bench_full_system_py_bench_concurrent",
+      "lang": "python",
+      "file": "bench_full_system.py",
+      "symbol": "bench_concurrent",
+      "start_line": 126,
+      "end_line": 169,
+      "loc": 44,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "c.close",
+        "c.getresponse",
+        "c.request",
+        "concurrent.futures.ThreadPoolExecutor",
+        "ex.map",
+        "http.client.HTTPConnection",
+        "len",
+        "list",
+        "proc_rss_kb",
+        "proc_stat",
+        "r.read",
+        "range",
+        "round",
+        "sum",
+        "time.perf_counter_ns",
+        "worker",
+        "worker_warm"
+      ],
+      "external_imports": [
+        "import concurrent.futures",
+        "import gzip",
+        "import hashlib",
+        "import http.client",
+        "import json",
+        "import os",
+        "from pathlib import Path",
+        "import shutil",
+        "import socket",
+        "import statistics",
+        "import subprocess",
+        "import sys",
+        "import tempfile",
+        "import time"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 14.666666666666666,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "bench_concurrent",
+          "start_line": 126,
+          "end_line": 169,
+          "params": [
+            {
+              "name": "pid",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "port",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "path",
+              "source_type": "str",
+              "blood_type": "str"
+            },
+            {
+              "name": "concurrency",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "per_client",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "expected_len",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "dict[str, float]",
+          "return_blood_type": "Map<str, std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "darkhttpd_core.py::normalize_uri",
+      "slug": "darkhttpd_core_py_normalize_uri",
+      "lang": "python",
+      "file": "darkhttpd_core.py",
+      "symbol": "normalize_uri",
+      "start_line": 111,
+      "end_line": 126,
+      "loc": 16,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "url.find",
+        "url.startswith"
+      ],
+      "external_imports": [
+        "import json"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 12.8,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "normalize_uri",
+          "start_line": 111,
+          "end_line": 126,
+          "params": [
+            {
+              "name": "url",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "bench_full_system.py::bench_keepalive_latency",
+      "slug": "bench_full_system_py_bench_keepalive_latency",
+      "lang": "python",
+      "file": "bench_full_system.py",
+      "symbol": "bench_keepalive_latency",
+      "start_line": 97,
+      "end_line": 123,
+      "loc": 27,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "conn.close",
+        "conn.getresponse",
+        "conn.request",
+        "hashlib.sha256",
+        "hashlib.sha256(b).hexdigest",
+        "http.client.HTTPConnection",
+        "lats.append",
+        "len",
+        "pct",
+        "r.read",
+        "range",
+        "round",
+        "statistics.median",
+        "time.perf_counter_ns"
+      ],
+      "external_imports": [
+        "import concurrent.futures",
+        "import gzip",
+        "import hashlib",
+        "import http.client",
+        "import json",
+        "import os",
+        "from pathlib import Path",
+        "import shutil",
+        "import socket",
+        "import statistics",
+        "import subprocess",
+        "import sys",
+        "import tempfile",
+        "import time"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 9.0,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "bench_keepalive_latency",
+          "start_line": 97,
+          "end_line": 123,
+          "params": [
+            {
+              "name": "port",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "path",
+              "source_type": "str",
+              "blood_type": "str"
+            },
+            {
+              "name": "headers",
+              "source_type": "dict[str, str]",
+              "blood_type": "Map<str, std.json.Value>"
+            },
+            {
+              "name": "count",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "expected_sha",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "dict[str, float]",
+          "return_blood_type": "Map<str, std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "darkhttpd_py.py::main",
+      "slug": "darkhttpd_py_py_main",
+      "lang": "python",
+      "file": "darkhttpd_py.py",
+      "symbol": "main",
+      "start_line": 110,
+      "end_line": 122,
+      "loc": 13,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Path",
+        "Path(args[0] if args else \".\").resolve",
+        "ThreadingHTTPServer",
+        "args.index",
+        "int",
+        "make_handler",
+        "print",
+        "srv.serve_forever"
+      ],
+      "external_imports": [
+        "from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer",
+        "from pathlib import Path",
+        "import sys",
+        "from darkhttpd_core import mime_for_path, parse_range_header, sanitize_path"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 6.5,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "main",
+          "start_line": 110,
+          "end_line": 122,
+          "params": [],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "bench_full_system.py::bench_cold_start",
+      "slug": "bench_full_system_py_bench_cold_start",
+      "lang": "python",
+      "file": "bench_full_system.py",
+      "symbol": "bench_cold_start",
+      "start_line": 74,
+      "end_line": 94,
+      "loc": 21,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "free_port",
+        "pct",
+        "proc.kill",
+        "proc.terminate",
+        "proc.wait",
+        "range",
+        "round",
+        "statistics.median",
+        "str",
+        "subprocess.Popen",
+        "time.perf_counter_ns",
+        "times.append",
+        "wait_http"
+      ],
+      "external_imports": [
+        "import concurrent.futures",
+        "import gzip",
+        "import hashlib",
+        "import http.client",
+        "import json",
+        "import os",
+        "from pathlib import Path",
+        "import shutil",
+        "import socket",
+        "import statistics",
+        "import subprocess",
+        "import sys",
+        "import tempfile",
+        "import time"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 5.6000000000000005,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "bench_cold_start",
+          "start_line": 74,
+          "end_line": 94,
+          "params": [
+            {
+              "name": "cmd_prefix",
+              "source_type": "list[str]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "samples",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "dict[str, float]",
+          "return_blood_type": "Map<str, std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "darkhttpd_core.py::mime_for_path",
+      "slug": "darkhttpd_core_py_mime_for_path",
+      "lang": "python",
+      "file": "darkhttpd_core.py",
+      "symbol": "mime_for_path",
+      "start_line": 154,
+      "end_line": 160,
+      "loc": 7,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "MIME_MAP.get",
+        "len",
+        "rel_path.rfind",
+        "rel_path[dot + 1 :].lower"
+      ],
+      "external_imports": [
+        "import json"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 5.6,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "mime_for_path",
+          "start_line": 154,
+          "end_line": 160,
+          "params": [
+            {
+              "name": "rel_path",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "str",
+          "return_blood_type": "str",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "bench_full_system.py::wait_http",
+      "slug": "bench_full_system_py_wait_http",
+      "lang": "python",
+      "file": "bench_full_system.py",
+      "symbol": "wait_http",
+      "start_line": 30,
+      "end_line": 43,
+      "loc": 14,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "RuntimeError",
+        "conn.close",
+        "conn.getresponse",
+        "conn.request",
+        "http.client.HTTPConnection",
+        "resp.read",
+        "time.monotonic",
+        "time.sleep"
+      ],
+      "external_imports": [
+        "import concurrent.futures",
+        "import gzip",
+        "import hashlib",
+        "import http.client",
+        "import json",
+        "import os",
+        "from pathlib import Path",
+        "import shutil",
+        "import socket",
+        "import statistics",
+        "import subprocess",
+        "import sys",
+        "import tempfile",
+        "import time"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.666666666666667,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "wait_http",
+          "start_line": 30,
+          "end_line": 43,
+          "params": [
+            {
+              "name": "port",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "timeout",
+              "source_type": "float",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "bytes",
+          "return_blood_type": "Vec<u8>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": true
+        }
+      ]
+    },
+    {
+      "unit_id": "darkhttpd_node.mjs::parseRange",
+      "slug": "darkhttpd_node_mjs_parserange",
+      "lang": "javascript",
+      "file": "darkhttpd_node.mjs",
+      "symbol": "parseRange",
+      "start_line": 122,
+      "end_line": 128,
+      "loc": 7,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "/^(\\d*)-(\\d*)(?:,.*)?$/.exec",
+        "Number",
+        "hdr.slice",
+        "hdr.slice(6).trim",
+        "hdr.startsWith"
+      ],
+      "external_imports": [
+        "import http from \"node:http\";",
+        "import fs from \"node:fs\";",
+        "import path from \"node:path\";"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 4.0,
+      "recommended_target": "wasm",
+      "functions": [
+        {
+          "name": "parseRange",
+          "start_line": 122,
+          "end_line": 128,
+          "params": [
+            {
+              "name": "hdr",
+              "source_type": "unknown",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "unknown",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "bench_full_system.py::bin_footprint",
+      "slug": "bench_full_system_py_bin_footprint",
+      "lang": "python",
+      "file": "bench_full_system.py",
+      "symbol": "bin_footprint",
+      "start_line": 181,
+      "end_line": 193,
+      "loc": 13,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "Path",
+        "cp.read_bytes",
+        "cp.stat",
+        "gzip.compress",
+        "len",
+        "path.exists",
+        "path.stat",
+        "shutil.copy2",
+        "shutil.which",
+        "str",
+        "subprocess.run",
+        "tempfile.TemporaryDirectory"
+      ],
+      "external_imports": [
+        "import concurrent.futures",
+        "import gzip",
+        "import hashlib",
+        "import http.client",
+        "import json",
+        "import os",
+        "from pathlib import Path",
+        "import shutil",
+        "import socket",
+        "import statistics",
+        "import subprocess",
+        "import sys",
+        "import tempfile",
+        "import time"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.888888888888889,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "bin_footprint",
+          "start_line": 181,
+          "end_line": 193,
+          "params": [
+            {
+              "name": "path",
+              "source_type": "Path | None",
+              "blood_type": "std.json.Value"
+            }
+          ],
+          "return_source_type": "dict[str, int | None]",
+          "return_blood_type": "Map<str, std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "bench_full_system.py::proc_rss_kb",
+      "slug": "bench_full_system_py_proc_rss_kb",
+      "lang": "python",
+      "file": "bench_full_system.py",
+      "symbol": "proc_rss_kb",
+      "start_line": 57,
+      "end_line": 65,
+      "loc": 9,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Path",
+        "Path(f\"/proc/{pid}/status\").read_text",
+        "Path(f\"/proc/{pid}/status\").read_text().splitlines",
+        "int",
+        "line.split",
+        "line.startswith"
+      ],
+      "external_imports": [
+        "import concurrent.futures",
+        "import gzip",
+        "import hashlib",
+        "import http.client",
+        "import json",
+        "import os",
+        "from pathlib import Path",
+        "import shutil",
+        "import socket",
+        "import statistics",
+        "import subprocess",
+        "import sys",
+        "import tempfile",
+        "import time"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.4000000000000004,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "proc_rss_kb",
+          "start_line": 57,
+          "end_line": 65,
+          "params": [
+            {
+              "name": "pid",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "tuple[int, int]",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "bench_full_system.py::worker_warm",
+      "slug": "bench_full_system_py_worker_warm",
+      "lang": "python",
+      "file": "bench_full_system.py",
+      "symbol": "worker_warm",
+      "start_line": 172,
+      "end_line": 178,
+      "loc": 7,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "c.close",
+        "c.getresponse",
+        "c.request",
+        "http.client.HTTPConnection",
+        "r.read",
+        "range"
+      ],
+      "external_imports": [
+        "import concurrent.futures",
+        "import gzip",
+        "import hashlib",
+        "import http.client",
+        "import json",
+        "import os",
+        "from pathlib import Path",
+        "import shutil",
+        "import socket",
+        "import statistics",
+        "import subprocess",
+        "import sys",
+        "import tempfile",
+        "import time"
+      ],
+      "loop_depth": 1,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 2.3333333333333335,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "worker_warm",
+          "start_line": 172,
+          "end_line": 178,
+          "params": [
+            {
+              "name": "port",
+              "source_type": "int",
+              "blood_type": "i64"
+            },
+            {
+              "name": "path",
+              "source_type": "str",
+              "blood_type": "str"
+            }
+          ],
+          "return_source_type": "None",
+          "return_blood_type": "std.json.Value",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "bench_full_system.py::proc_stat",
+      "slug": "bench_full_system_py_proc_stat",
+      "lang": "python",
+      "file": "bench_full_system.py",
+      "symbol": "proc_stat",
+      "start_line": 46,
+      "end_line": 54,
+      "loc": 9,
+      "suitability": "capturable_effects",
+      "reasons": [
+        "captures Fs effect via provide { std.sys.MemFs }"
+      ],
+      "detected_effects": [
+        "fs"
+      ],
+      "internal_callees": [
+        "Path",
+        "Path(f\"/proc/{pid}/stat\").read_text",
+        "int",
+        "raw.rfind",
+        "raw[raw.rfind(\")\") + 2 :].split"
+      ],
+      "external_imports": [
+        "import concurrent.futures",
+        "import gzip",
+        "import hashlib",
+        "import http.client",
+        "import json",
+        "import os",
+        "from pathlib import Path",
+        "import shutil",
+        "import socket",
+        "import statistics",
+        "import subprocess",
+        "import sys",
+        "import tempfile",
+        "import time"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 1.6,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "proc_stat",
+          "start_line": 46,
+          "end_line": 54,
+          "params": [
+            {
+              "name": "pid",
+              "source_type": "int",
+              "blood_type": "i64"
+            }
+          ],
+          "return_source_type": "dict[str, int]",
+          "return_blood_type": "Map<str, std.json.Value>",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [
+            "fs"
+          ],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "bench_full_system.py::free_port",
+      "slug": "bench_full_system_py_free_port",
+      "lang": "python",
+      "file": "bench_full_system.py",
+      "symbol": "free_port",
+      "start_line": 24,
+      "end_line": 27,
+      "loc": 4,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "s.bind",
+        "s.getsockname",
+        "socket.socket"
+      ],
+      "external_imports": [
+        "import concurrent.futures",
+        "import gzip",
+        "import hashlib",
+        "import http.client",
+        "import json",
+        "import os",
+        "from pathlib import Path",
+        "import shutil",
+        "import socket",
+        "import statistics",
+        "import subprocess",
+        "import sys",
+        "import tempfile",
+        "import time"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 0.8888888888888888,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "free_port",
+          "start_line": 24,
+          "end_line": 27,
+          "params": [],
+          "return_source_type": "int",
+          "return_blood_type": "i64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    },
+    {
+      "unit_id": "bench_full_system.py::pct",
+      "slug": "bench_full_system_py_pct",
+      "lang": "python",
+      "file": "bench_full_system.py",
+      "symbol": "pct",
+      "start_line": 68,
+      "end_line": 71,
+      "loc": 4,
+      "suitability": "pure",
+      "reasons": [],
+      "detected_effects": [],
+      "internal_callees": [
+        "int",
+        "len",
+        "max",
+        "min",
+        "round",
+        "sorted"
+      ],
+      "external_imports": [
+        "import concurrent.futures",
+        "import gzip",
+        "import hashlib",
+        "import http.client",
+        "import json",
+        "import os",
+        "from pathlib import Path",
+        "import shutil",
+        "import socket",
+        "import statistics",
+        "import subprocess",
+        "import sys",
+        "import tempfile",
+        "import time"
+      ],
+      "loop_depth": 0,
+      "excl_ns": 0,
+      "call_count": 0,
+      "batch_recommended": false,
+      "score": 0.8888888888888888,
+      "recommended_target": "native",
+      "functions": [
+        {
+          "name": "pct",
+          "start_line": 68,
+          "end_line": 71,
+          "params": [
+            {
+              "name": "vals",
+              "source_type": "list[float]",
+              "blood_type": "Vec<std.json.Value>"
+            },
+            {
+              "name": "p",
+              "source_type": "float",
+              "blood_type": "f64"
+            }
+          ],
+          "return_source_type": "float",
+          "return_blood_type": "f64",
+          "is_async": false,
+          "is_method": false,
+          "class_name": null,
+          "detected_effects": [],
+          "can_throw": false
+        }
+      ]
+    }
+  ]
+}

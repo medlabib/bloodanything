@@ -8,6 +8,7 @@ Inspired by `erkamyaman/rust-anything`, `blood-anything` lets engineers and AI c
 
 - [Landing Page](https://medlabib.github.io/bloodanything/): Overview, pipeline, quickstart, benchmark summary, verified examples, MCP 2.0 server, and FAQ.
 - [Benchmark Article](https://medlabib.github.io/bloodanything/article.html): Full technical write-up on porting `librespot` (`RangeSet`) and Microsoft PowerToys (`FuzzyStringMatcher` and `Text/*.cs`) to Blood `v0.0.26`, including methodology and bugs caught.
+- [darkhttpd Web Server Benchmark](https://medlabib.github.io/bloodanything/darkhttpd.html): Porting `emikulic/darkhttpd` HTTP/1.1 static server to Blood `v0.0.28`, compiler catches (`worker_violation`, `linear_not_consumed`), E2E parity tests, and D1-D5 loopback TCP benchmarks vs C, Rust, Node.js v22, and Python 3.12.
 - [Interactive Benchmark Graph](https://medlabib.github.io/bloodanything/benchmarks.html): Interactive D1-D5 dashboard covering CPU, wall time, cold start, warm `serve` p50/p99, peak and steady RSS, page faults, and stripped binary size for `spotctl` and `cmdpal`.
 - [GitHub Repository](https://github.com/medlabib/bloodanything): Source code (MIT license), 11 Rust crates, examples, and tests.
 
@@ -28,6 +29,7 @@ Inspired by `erkamyaman/rust-anything`, `blood-anything` lets engineers and AI c
 - [powertoys-cmdpal-fuzzy](https://github.com/medlabib/bloodanything/tree/main/examples/powertoys-cmdpal-fuzzy): Verbatim PowerToys `FuzzyStringMatcher`, `20/20` PASS, `0` fuzz divergences; FFI `11.95x` vs Python, in-proc `36.14µs` Blood vs `40.11µs` C# `.NET 10`.
 - [spotify-cli-app (spotctl)](https://github.com/medlabib/bloodanything/tree/main/examples/spotify-cli-app): Full standalone CLI (`20k` tracks / `40k` events); Blood cold start `2.15 ms`, large batch `129.3 ms` CPU, warm `serve` `3.13 ms` (`41.7 MB` RSS), stripped ELF `376 KB` (`191 KB` gzip).
 - [powertoys-cmdpal-cli (cmdpal)](https://github.com/medlabib/bloodanything/tree/main/examples/powertoys-cmdpal-cli): Full standalone CLI (`25k` cmds / `500` ops, 11 verbatim `Text/*.cs` files); Blood cold start `1.97 ms`, large batch `3.83 s` CPU, warm `serve` `9.36 ms` (`61.1 MB` RSS), stripped ELF `372 KB` (`188 KB` gzip).
+- [darkhttpd-blood](https://github.com/medlabib/bloodanything/tree/main/examples/darkhttpd-blood): Static HTTP/1.1 web server ported from `emikulic/darkhttpd` to Blood `v0.0.28` (`7/7` E2E TCP parity tests, `12/12` gate PASS, `0` fuzz div., 5.50x core speedup); `1 KB` KA `186.9 µs` (`68.75 ms` CPU/1k reqs, `2.78 MB` RSS, `588.2 KB` ELF).
 
 ## Optional
 
