@@ -21,6 +21,7 @@
   <a href="#architecture">Architecture</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
   <a href="docs/benchmarks.html">Interactive graph</a> ·
+  <a href="docs/article.md">Benchmark article</a> ·
   <a href="#examples">Examples</a> ·
   <a href="docs/cli-reference.md">CLI</a> ·
   <a href="docs/mcp-and-skills.md">MCP 2.0</a> ·
@@ -175,6 +176,7 @@ It exposes `doctor`, `analyze`, `record`, `bridge`, `gate`, `fuzz`, `bench`, `li
 
 ## Documentation
 
+- [`docs/article.md`](docs/article.md): full write-up on porting `librespot` and PowerToys to Blood `v0.0.26`
 - [`docs/benchmarks.html`](docs/benchmarks.html): interactive Blood-themed D1-D5 benchmark graph dashboard
 - [`docs/architecture.md`](docs/architecture.md): crate layout, 5-stage gate, anti-cheat rules, ABI, and effect replay
 - [`docs/cli-reference.md`](docs/cli-reference.md): all CLI subcommands and flags
