@@ -1,0 +1,14 @@
+.git
+.github
+target
+docs
+examples
+assets
+tests
+**/workloads
+**/.ba_build_cache.sha256
+**/.blood-anything/tasks
+*.so
+*.dylib
+*.dll
+*.wasm

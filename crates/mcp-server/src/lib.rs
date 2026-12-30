@@ -238,6 +238,39 @@ impl McpServerState {
         }
 
         let resp = match method {
+            "initialize" => {
+                let req_ver = params
+                    .get("protocolVersion")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("2025-06-18");
+                let negotiated = match req_ver {
+                    "2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25"
+                    | MCP_PROTOCOL_VERSION => req_ver,
+                    _ => "2025-06-18",
+                };
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "protocolVersion": negotiated,
+                        "capabilities": {
+                            "tools": {},
+                            "resources": {}
+                        },
+                        "serverInfo": {
+                            "name": "blood-anything",
+                            "version": env!("CARGO_PKG_VERSION")
+                        },
+                        "instructions": "Deterministic migration harness for porting codebases to Blood. Pass `project_root` explicitly on every tool call. Load `skill://blood-anything/core/SKILL.md` before writing Blood code."
+                    }
+                })
+            }
+            "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
+            "prompts/list" => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "prompts": [] }
+            }),
             "server/discover" => json!({
                 "jsonrpc": "2.0",
                 "id": id,
@@ -1190,5 +1223,53 @@ mod tests {
             .unwrap();
         assert_eq!(rr["result"]["contents"][0]["mimeType"], COCKPIT_MIME);
         assert!(rr["result"]["contents"][0]["text"].as_str().unwrap().contains("blood-anything Cockpit"));
+    }
+
+    #[tokio::test]
+    async fn legacy_initialize_handshake_and_ping_work() {
+        let state = McpServerState::new(None);
+        let init = state
+            .handle_rpc(json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": { "name": "glama-inspector", "version": "1.0.0" }
+                }
+            }))
+            .await
+            .unwrap();
+        assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
+        assert_eq!(init["result"]["serverInfo"]["name"], "blood-anything");
+        assert!(init["result"]["capabilities"]["tools"].is_object());
+        assert!(init["result"]["capabilities"]["resources"].is_object());
+
+        let notif = state
+            .handle_rpc(json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/initialized"
+            }))
+            .await;
+        assert!(notif.is_none());
+
+        let ping = state
+            .handle_rpc(json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }))
+            .await
+            .unwrap();
+        assert_eq!(ping["result"], json!({}));
+
+        let prompts = state
+            .handle_rpc(json!({ "jsonrpc": "2.0", "id": 3, "method": "prompts/list" }))
+            .await
+            .unwrap();
+        assert_eq!(prompts["result"]["prompts"], json!([]));
+
+        let tools = state
+            .handle_rpc(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
+            .await
+            .unwrap();
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 9);
     }
 }

@@ -2,6 +2,8 @@
 
 `blood-anything mcp` runs a stateless Model Context Protocol `2026-07-28` server. It uses no session IDs and expects an explicit `project_root` on every tool call.
 
+For compatibility with MCP inspectors and clients that still perform a handshake (including Glama), it also responds to `initialize` (`2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`, and `2026-07-28`), ignores `notifications/initialized`, and answers `ping` and `prompts/list`.
+
 ## Transports
 
 ```sh
