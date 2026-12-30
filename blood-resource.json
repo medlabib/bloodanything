@@ -1,0 +1,99 @@
+{
+  "$schema": "https://raw.githubusercontent.com/hashgraph-online/awesome-blood/main/schema/blood-resource-v1.1.0.schema.json",
+  "specVersion": "1.1.0",
+  "name": "blood-anything",
+  "version": "0.1.0",
+  "kind": "cli-tool",
+  "summary": "Deterministic incremental codebase migration harness in Rust for porting Python, TypeScript, JavaScript, and Go code to Blood via C ABI or WebAssembly bridges, with effect replay, fuzzing, a five-stage verifier, and an MCP 2.0 server.",
+  "url": "https://github.com/medlabib/bloodanything",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/medlabib/bloodanything"
+  },
+  "homepage": "https://medlabib.github.io/bloodanything/",
+  "documentation": "https://medlabib.github.io/bloodanything/",
+  "license": "MIT",
+  "icon": "https://medlabib.github.io/bloodanything/assets/logo.png",
+  "screenshots": [
+    {
+      "url": "https://medlabib.github.io/bloodanything/assets/social-preview.png",
+      "alt": "blood-anything social preview highlighting incremental migration to the Blood programming language.",
+      "caption": "blood-anything: incremental codebase migration harness for porting Python, TypeScript, JavaScript, and Go to Blood."
+    }
+  ],
+  "blood": {
+    "testedVersions": [
+      "0.0.26"
+    ],
+    "notes": "Tested against the public pre-alpha Blood v0.0.26 compiler; compatibility with newer pre-1.0 Blood releases is not guaranteed."
+  },
+  "platforms": [
+    "linux",
+    "wasm"
+  ],
+  "maturity": "experimental",
+  "topics": [
+    "blood",
+    "blood-lang",
+    "migration",
+    "code-porting",
+    "ffi",
+    "wasm",
+    "differential-testing",
+    "fuzzing",
+    "formal-verification",
+    "effect-handlers",
+    "mcp",
+    "rust"
+  ],
+  "maintainers": [
+    {
+      "github": "medlabib"
+    }
+  ],
+  "usage": {
+    "summary": "Build the Rust release binary from source, run doctor to probe the local Blood toolchain, then record, bridge, gate, fuzz, benchmark, and lift one function or module at a time.",
+    "commands": [
+      {
+        "label": "Build release CLI",
+        "command": "cargo build --release --bin blood-anything"
+      },
+      {
+        "label": "Probe Blood toolchain",
+        "command": "./target/release/blood-anything doctor"
+      },
+      {
+        "label": "Start MCP 2.0 server (stdio)",
+        "command": "./target/release/blood-anything mcp --stdio"
+      }
+    ]
+  },
+  "safety": {
+    "notes": [
+      "Blood is pre-alpha and blood-anything is experimental; review generated FFI shims and verify behavior with gate and fuzz before replacing legacy callers.",
+      "The host harness is an 11-crate Rust workspace rather than a Blood package at the repository root."
+    ]
+  },
+  "links": [
+    {
+      "label": "Documentation & Landing Page",
+      "url": "https://medlabib.github.io/bloodanything/",
+      "kind": "documentation"
+    },
+    {
+      "label": "Interactive Benchmarks (D1-D5)",
+      "url": "https://medlabib.github.io/bloodanything/benchmarks.html",
+      "kind": "demo"
+    },
+    {
+      "label": "Benchmark Article",
+      "url": "https://medlabib.github.io/bloodanything/article.html",
+      "kind": "article"
+    },
+    {
+      "label": "Source Repository",
+      "url": "https://github.com/medlabib/bloodanything",
+      "kind": "source"
+    }
+  ]
+}

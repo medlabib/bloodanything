@@ -3,7 +3,37 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>blood-anything benchmarks: spotctl and cmdpal</title>
+  <meta name="color-scheme" content="dark light" />
+  <title>blood-anything benchmarks: spotctl and cmdpal (Blood v0.0.26)</title>
+  <meta name="description" content="Interactive D1-D5 benchmark graph comparing Blood v0.0.26, Rust, .NET 10, Node v22 TypeScript, and Python 3.12 on spotctl (librespot) and cmdpal (PowerToys): CPU, wall time, cold startup, warm serve latency, RSS, page faults, and ELF size." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://medlabib.github.io/bloodanything/benchmarks.html" />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="blood-anything" />
+  <meta property="og:title" content="blood-anything benchmarks: spotctl and cmdpal (Blood v0.0.26)" />
+  <meta property="og:description" content="Interactive full-system benchmark dashboard comparing Blood v0.0.26 against Rust, .NET 10, Node 22, and Python 3.12 on two standalone CLI apps." />
+  <meta property="og:url" content="https://medlabib.github.io/bloodanything/benchmarks.html" />
+  <meta property="og:image" content="https://medlabib.github.io/bloodanything/assets/social-preview.png" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="640" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="blood-anything benchmarks: spotctl and cmdpal (Blood v0.0.26)" />
+  <meta name="twitter:description" content="Interactive D1-D5 benchmark dashboard comparing Blood v0.0.26, Rust, .NET 10, Node 22, and Python 3.12." />
+  <meta name="twitter:image" content="https://medlabib.github.io/bloodanything/assets/social-preview.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "blood-anything full-system benchmarks: spotctl and cmdpal on Blood v0.0.26",
+    "description": "Interactive D1-D5 benchmark dashboard comparing Blood v0.0.26 against Rust, .NET 10, Node v22 TypeScript, and Python 3.12 on CPU, wall time, cold startup, warm serve latency, RSS, page faults, and binary size.",
+    "url": "https://medlabib.github.io/bloodanything/benchmarks.html",
+    "image": "https://medlabib.github.io/bloodanything/assets/social-preview.png",
+    "dateModified": "2026-12-30",
+    "author": { "@type": "Person", "name": "medlabib", "url": "https://github.com/medlabib" },
+    "isPartOf": { "@type": "SoftwareSourceCode", "name": "blood-anything", "url": "https://github.com/medlabib/bloodanything" }
+  }
+  </script>
   <style>
     :root, [data-theme="blood-dark"] {
       --bg: #0d1218;
@@ -135,7 +165,7 @@
   <div class="wrap">
     <header>
       <div class="brand">
-        <img src="../assets/logo.png" alt="blood-anything" />
+        <img src="assets/logo.png" alt="blood-anything logo" width="52" height="52" fetchpriority="high" />
         <div>
           <div class="meta">
             <span class="badge badge-blood">blood-anything</span>
@@ -187,7 +217,7 @@
         <li>Standalone Blood and Rust ELFs link only <code>libc</code>. .NET 10 adds a <code>75.6 MB</code> shared runtime (<code>40.4 KB</code> DLL plus <code>79.8 KB</code> apphost). Node v22 is <code>124.9 MB</code>. Python 3.12 uses a <code>17.7 KB</code> launcher plus shared stdlib and <code>libpython</code>.</li>
       </ul>
       <div class="foot-links">
-        <span><a href="../README.md">README</a> | <a href="../examples/spotify-cli-app/README.md">spotctl README</a> | <a href="../examples/powertoys-cmdpal-cli/README.md">cmdpal README</a></span>
+        <span><a href="index.html">Overview</a> | <a href="article.html">Article</a> | <a href="https://github.com/medlabib/bloodanything/blob/main/README.md">README</a> | <a href="https://github.com/medlabib/bloodanything/blob/main/examples/spotify-cli-app/README.md">spotctl README</a> | <a href="https://github.com/medlabib/bloodanything/blob/main/examples/powertoys-cmdpal-cli/README.md">cmdpal README</a></span>
         <span>Hover any bar or point for exact p50, p95, and p99 values.</span>
       </div>
     </footer>

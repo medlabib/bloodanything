@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>blood-anything — Incremental Migration Harness for the Blood Language</title>
+  <meta name="description" content="Port Python, TypeScript, JavaScript, and Go code to the Blood programming language one function at a time using Native C ABI or Micro-Wasm bridges, effect replay, a five-stage verifier, fuzzing, ABBA benchmarks, and an MCP 2.0 server.">
+  <meta name="robots" content="index, follow">
+  <meta name="keywords" content="blood-anything, Blood programming language, anomalyco/blood, blood-lang, code migration, Python to Blood, TypeScript to Blood, Go to Blood, WebAssembly, C ABI, FFI, differential testing, fuzzing, MCP 2.0">
+  <link rel="canonical" href="https://medlabib.github.io/bloodanything/">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="blood-anything">
+  <meta property="og:title" content="blood-anything — Incremental Migration Harness for the Blood Language">
+  <meta property="og:description" content="Deterministic incremental codebase migration harness for porting Python, TypeScript/JavaScript, and Go to Blood (Native C ABI, Micro-Wasm, effect replay, 5-stage gate, fuzzing, and MCP 2.0).">
+  <meta property="og:url" content="https://medlabib.github.io/bloodanything/">
+  <meta property="og:image" content="https://medlabib.github.io/bloodanything/assets/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="blood-anything incremental codebase migration harness for porting Python, TypeScript, JavaScript, and Go to Blood">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="blood-anything — Incremental Migration Harness for Blood">
+  <meta name="twitter:description" content="Port Python, TypeScript/JavaScript, and Go to Blood one function at a time with effect replay, fuzzing, a 5-stage gate, and MCP 2.0.">
+  <meta name="twitter:image" content="https://medlabib.github.io/bloodanything/assets/social-preview.png">
+  <meta name="twitter:image:alt" content="blood-anything social preview card">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareSourceCode",
+        "@id": "https://medlabib.github.io/bloodanything/#source",
+        "name": "blood-anything",
+        "description": "Deterministic incremental codebase migration harness in Rust for porting Python, TypeScript, JavaScript, and Go code to the Blood programming language via Native C ABI (cdylib) and zero-import Micro-Wasm (wasm32) bridges.",
+        "url": "https://medlabib.github.io/bloodanything/",
+        "codeRepository": "https://github.com/medlabib/bloodanything",
+        "programmingLanguage": ["Rust", "Blood", "Python", "TypeScript", "Go"],
+        "runtimePlatform": ["Linux x86_64", "WebAssembly (wasm32-unknown-unknown)"],
+        "license": "https://opensource.org/licenses/MIT",
+        "version": "0.1.0",
+        "dateModified": "2026-12-30",
+        "author": {
+          "@type": "Person",
+          "name": "medlabib",
+          "url": "https://github.com/medlabib"
+        },
+        "keywords": "blood, blood-lang, code migration, differential testing, effect handlers, ffi, formal verification, fuzzing, mcp, webassembly"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "name": "blood-anything",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Linux",
+        "url": "https://medlabib.github.io/bloodanything/",
+        "downloadUrl": "https://github.com/medlabib/bloodanything",
+        "softwareVersion": "0.1.0",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "image": "https://medlabib.github.io/bloodanything/assets/social-preview.png"
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What languages can blood-anything port to Blood?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "blood-anything supports incremental migration from Python (ctypes Native C ABI cdylib), Go (cgo Native C ABI cdylib), and TypeScript/JavaScript (zero-import wasm32 Micro-Wasm) to Blood (v0.0.26 tested)."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does the five-stage gate prevent broken or cheated ports?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Stage 1 checks SHA-256 digests on legacy sources, recorded fixtures, and generated shims. Stage 2 runs blood --json check and blood test. Stage 3 runs a token-based anti-cheat scan blocking unsafe/libc escapes, stubs, swallowed errors, and hardcoded fixtures. Stage 4 builds and replays 100% of recorded cases through the real cdylib or Wasm binary. Stage 5 optionally runs verify.spec finite-state model checking."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does blood-anything include an MCP server for coding agents?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. It ships a stateless MCP 2.0 (2026-07-28) server over stdio and HTTP exposing doctor, analyze, record, bridge, gate, fuzz, bench, lift, and cockpit tools, on-disk tasks, the Cockpit UI resource, and dynamic skills backed by live blood guide output."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is blood-anything written in Blood or Rust?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "The host verification harness is an 11-crate Rust (Edition 2024) workspace. Isolating Blood pre-alpha assumptions in crates/blood-syntax and crates/blood-codegen keeps the referee intact as Blood evolves."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg-light: #f8f5f5;
+      --bg-dark: #0d1218;
+      --surface-light: #ffffff;
+      --surface-dark: #131a22;
+      --surface-alt-light: #f3eeee;
+      --surface-alt-dark: #0f151c;
+      --border-light: #e4d8d8;
+      --border-dark: #28323e;
+      --border-blood-light: #dc2626;
+      --border-blood-dark: #7f1d1d;
+      --text-light: #181314;
+      --text-dark: #eef2f6;
+      --muted-light: #5c4f52;
+      --muted-dark: #98a4b3;
+      --code-light: #991b1b;
+      --code-dark: #fca5a5;
+      --primary-light: #b91c1c;
+      --primary-dark: #dc2626;
+      --primary-hover-light: #991b1b;
+      --primary-hover-dark: #ef4444;
+      --soft-light: rgba(185, 28, 28, 0.08);
+      --soft-dark: rgba(220, 38, 38, 0.14);
+
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --surface-alt: var(--surface-alt-light);
+      --border: var(--border-light);
+      --border-blood: var(--border-blood-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --code: var(--code-light);
+      --primary: var(--primary-light);
+      --primary-hover: var(--primary-hover-light);
+      --soft: var(--soft-light);
+
+      color-scheme: light dark;
+      accent-color: var(--primary);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --surface: var(--surface-dark);
+        --surface-alt: var(--surface-alt-dark);
+        --border: var(--border-dark);
+        --border-blood: var(--border-blood-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --code: var(--code-dark);
+        --primary: var(--primary-dark);
+        --primary-hover: var(--primary-hover-dark);
+        --soft: var(--soft-dark);
+      }
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --surface-alt: light-dark(var(--surface-alt-light), var(--surface-alt-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --border-blood: light-dark(var(--border-blood-light), var(--border-blood-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --code: light-dark(var(--code-light), var(--code-dark));
+        --primary: light-dark(var(--primary-light), var(--primary-dark));
+        --primary-hover: light-dark(var(--primary-hover-light), var(--primary-hover-dark));
+        --soft: light-dark(var(--soft-light), var(--soft-dark));
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    }
+
+    .visually-hidden:where(:not(:focus-within, :active)) {
+      position: absolute !important;
+      clip-path: inset(50%) !important;
+      overflow: hidden !important;
+      width: 1px !important;
+      height: 1px !important;
+      margin: -1px !important;
+      padding: 0 !important;
+      border: 0 !important;
+      white-space: nowrap !important;
+    }
+    .skip-link:focus-visible {
+      position: fixed;
+      inset-block-start: 12px;
+      inset-inline-start: 12px;
+      z-index: 100;
+      padding: 8px 14px;
+      background: var(--primary);
+      color: #ffffff;
+      border-radius: 6px;
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    :where(a:any-link, button, summary):focus-visible {
+      outline: 3px solid var(--primary-hover);
+      outline-offset: 2px;
+    }
+
+    a { color: var(--primary-hover); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.9em;
+      color: var(--code);
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 5px;
+    }
+    pre {
+      margin: 0;
+      padding: 16px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    pre code {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      color: var(--text);
+      font-size: inherit;
+    }
+
+    .blood-strip {
+      height: 4px;
+      background: linear-gradient(90deg, #ef4444, #dc2626, #991b1b, #450a0a);
+    }
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 20px 56px;
+    }
+
+    header.site-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 17px;
+      text-decoration: none;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      border: 1px solid var(--border-blood);
+      display: block;
+    }
+    nav ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    nav a {
+      display: inline-flex;
+      align-items: center;
+      min-block-size: 28px;
+      color: var(--muted);
+    }
+    nav a:hover, nav a[aria-current="page"] { color: var(--text); }
+
+    main { display: flex; flex-direction: column; gap: 40px; padding-top: 32px; }
+
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr);
+      gap: 28px;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--primary);
+      border-radius: 14px;
+      padding: 28px;
+    }
+    .hero h1 {
+      margin: 10px 0 12px;
+      font-size: clamp(28px, 4vw, 40px);
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+    }
+    .hero p.lead {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 16px;
+    }
+    .hero-logo {
+      display: flex;
+      justify-content: center;
+    }
+    .hero-logo img {
+      width: 180px;
+      height: 180px;
+      border-radius: 24px;
+      border: 1px solid var(--border-blood);
+      display: block;
+    }
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-weight: 600;
+    }
+    .badge-blood {
+      border-color: var(--border-blood);
+      background: var(--soft);
+      color: var(--code);
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-block-size: 40px;
+      padding: 8px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 14px;
+      text-decoration: none;
+    }
+    .btn:hover { text-decoration: none; border-color: var(--primary); }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+    .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+
+    section h2 {
+      margin: 0 0 12px;
+      font-size: 22px;
+      letter-spacing: -0.015em;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+    section p.sub { margin: 0 0 16px; color: var(--muted); }
+
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .pipeline li {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .pipeline strong {
+      display: block;
+      color: var(--code);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+    .pipeline span { color: var(--muted); font-size: 13px; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .card h3 { margin: 0 0 6px; font-size: 16px; }
+    .card p { margin: 0; color: var(--muted); font-size: 14px; }
+
+    .table-wrapper {
+      overflow-x: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      container-type: inline-size;
+    }
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 14px;
+    }
+    caption {
+      text-align: left;
+      padding: 12px 14px;
+      font-weight: 600;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-alt);
+    }
+    th, td {
+      padding: 10px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+    thead th {
+      background: var(--surface-alt);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    tbody th { font-weight: 600; }
+
+    .faq { display: flex; flex-direction: column; gap: 10px; }
+    details {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      list-style-position: outside;
+    }
+    details[open] summary { margin-bottom: 8px; color: var(--code); }
+    details p { margin: 0; color: var(--muted); }
+
+    footer.site-footer {
+      margin-top: 48px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    footer ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    @media (max-width: 720px) {
+      .hero { grid-template-columns: 1fr; }
+      .hero-logo { order: -1; justify-content: flex-start; }
+      .hero-logo img { width: 88px; height: 88px; border-radius: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="blood-strip"></div>
+  <div class="wrap">
+    <a href="#main-heading" class="skip-link visually-hidden">Skip to content</a>
+
+    <header class="site-header">
+      <a href="index.html" class="brand">
+        <img src="assets/logo.png" alt="blood-anything logo" width="34" height="34">
+        <span>blood-anything</span>
+      </a>
+      <nav aria-label="Primary">
+        <ul>
+          <li><a href="index.html" aria-current="page">Overview</a></li>
+          <li><a href="benchmarks.html">Benchmarks</a></li>
+          <li><a href="article.html">Article</a></li>
+          <li><a href="https://github.com/medlabib/bloodanything/blob/main/docs/cli-reference.md">CLI</a></li>
+          <li><a href="https://github.com/medlabib/bloodanything/blob/main/docs/mcp-and-skills.md">MCP 2.0</a></li>
+          <li><a href="https://github.com/medlabib/bloodanything">GitHub</a></li>
+        </ul>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="main-heading">
+        <div>
+          <div class="badges">
+            <span class="badge badge-blood">Blood v0.0.26 tested</span>
+            <span class="badge">Rust Edition 2024</span>
+            <span class="badge">MIT License</span>
+            <span class="badge">MCP 2026-07-28</span>
+          </div>
+          <h1 id="main-heading" tabindex="-1">Incremental migration harness for the Blood language</h1>
+          <p class="lead">
+            Port Python, TypeScript, JavaScript, and Go code to <a href="https://github.com/anomalyco/blood">Blood</a>
+            one function or module at a time—locked by recorded fixtures, <code>provide {}</code> effect replay,
+            a five-stage verifier, persistent-daemon fuzzing, and ABBA benchmarks.
+          </p>
+          <div class="actions">
+            <a href="benchmarks.html" class="btn btn-primary">Explore D1–D5 benchmarks</a>
+            <a href="article.html" class="btn">Read benchmark article</a>
+            <a href="https://github.com/medlabib/bloodanything" class="btn">View on GitHub</a>
+          </div>
+        </div>
+        <div class="hero-logo">
+          <img src="assets/logo.png" alt="blood-anything crimson emblem" width="180" height="180" fetchpriority="high">
+        </div>
+      </section>
+
+      <section aria-labelledby="pipeline-heading">
+        <h2 id="pipeline-heading">Seven-stage migration pipeline</h2>
+        <p class="sub">
+          Inspired by <code>erkamyaman/rust-anything</code>. Legacy callers keep running until a verified receipt exists in <code>.blood-anything/manifest.lock</code>.
+        </p>
+        <ol class="pipeline">
+          <li><strong>doctor</strong><span>Cached compile probes for Blood, Clang, and <code>wasm-ld</code>.</span></li>
+          <li><strong>analyze</strong><span>Tree-sitter static ranker and thread-local PEP 669 profiler.</span></li>
+          <li><strong>record</strong><span>Canonical inputs, return/throw outcomes, and effect traces.</span></li>
+          <li><strong>bridge</strong><span>Blood package, SHA-256-locked C ABI or Wasm shim, and host wrapper.</span></li>
+          <li><strong>gate</strong><span>5-stage verifier: digests, check/test, anti-cheat scan, replay, <code>verify.spec</code>.</span></li>
+          <li><strong>fuzz / bench</strong><span>Persistent-daemon fuzzing, ShortLex shrinking, and ABBA linearity checks.</span></li>
+          <li><strong>lift</strong><span>Atomic swap of legacy callers with automatic rollback on test failure.</span></li>
+        </ol>
+      </section>
+
+      <section aria-labelledby="highlights-heading">
+        <h2 id="highlights-heading">Why keep the referee in Rust?</h2>
+        <div class="grid-2">
+          <article class="card">
+            <h3>Compiler-drift isolation</h3>
+            <p>Version-specific Blood syntax and codegen stay inside <code>crates/blood-syntax</code> and <code>crates/blood-codegen</code> across an 11-crate Rust workspace.</p>
+          </article>
+          <article class="card">
+            <h3>Native C ABI &amp; Micro-Wasm</h3>
+            <p>Python (<code>ctypes</code>) and Go (<code>cgo</code>) use a native <code>cdylib</code>; TypeScript and JavaScript use a zero-import <code>wasm32</code> module.</p>
+          </article>
+          <article class="card">
+            <h3>Deterministic effect replay</h3>
+            <p>Generated <code>provide {}</code> harnesses replay filesystem, clock, random, and env calls under <code>MemFs</code> and <code>Clock.Fixed</code>.</p>
+          </article>
+          <article class="card">
+            <h3>Lossless canonical encoding</h3>
+            <p>Preserves IEEE-754 float bits (<code>-0.0 != +0.0</code>), <code>$bigint</code>, <code>$bytes</code>, <code>$float</code>, and <code>$undefined</code> across Python, Node, Rust, and Blood.</p>
+          </article>
+        </div>
+      </section>
+
+      <section aria-labelledby="quickstart-heading">
+        <h2 id="quickstart-heading">Quickstart</h2>
+        <figure>
+          <figcaption id="quickstart-caption">Build the release binary and run the pipeline on <code>examples/py-json-normalizer</code>:</figcaption>
+          <pre role="region" aria-labelledby="quickstart-caption" tabindex="0"><code class="language-sh">git clone https://github.com/medlabib/bloodanything.git
+cd bloodanything
+cargo build --release --bin blood-anything
+
+BIN=./target/release/blood-anything
+$BIN doctor
+$BIN analyze examples/py-json-normalizer
+$BIN record examples/py-json-normalizer normalizer_py_normalize_record --from-tests -- pytest -q
+$BIN bridge examples/py-json-normalizer normalizer_py_normalize_record
+$BIN gate examples/py-json-normalizer normalizer_py_normalize_record --release
+$BIN fuzz examples/py-json-normalizer normalizer_py_normalize_record --iterations 100 --shrink
+$BIN bench examples/py-json-normalizer normalizer_py_normalize_record --iters 100 --samples 10
+$BIN lift examples/py-json-normalizer normalizer_py_normalize_record --dry-run</code></pre>
+        </figure>
+      </section>
+
+      <section aria-labelledby="bench-heading">
+        <h2 id="bench-heading">Full-app D1–D5 benchmark summary</h2>
+        <p class="sub">
+          Measured on Linux <code>x86_64</code> (4 vCPU, Blood <code>v0.0.26</code>, Rust <code>1.100.0</code>, <code>.NET 10.0.115</code>, Node <code>v22.23.5</code>, Python <code>3.12.16</code>).
+          See the <a href="benchmarks.html">interactive benchmark graph</a> and <a href="article.html">full write-up</a> for methodology and <code>fsync</code> caveats.
+        </p>
+        <div tabindex="0" role="region" aria-labelledby="bench-caption" class="table-wrapper">
+          <table>
+            <caption id="bench-caption">Standalone CLI comparison: spotctl (librespot) and cmdpal (PowerToys)</caption>
+            <thead>
+              <tr>
+                <th scope="col">Full CLI app</th>
+                <th scope="col">Cold start (--version)</th>
+                <th scope="col">Large batch CPU / wall</th>
+                <th scope="col">Warm serve p50 (RSS)</th>
+                <th scope="col">Stripped ELF (gzip -9)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><a href="https://github.com/medlabib/bloodanything/tree/main/examples/spotify-cli-app">spotctl</a> (20k tracks)</th>
+                <td>Blood <code>2.15 ms</code> vs Rust <code>2.37 ms</code>, Python <code>71.5 ms</code>, Node <code>187.2 ms</code></td>
+                <td>Blood <code>129.3 ms</code> CPU (<code>169.8 ms</code> wall) vs Rust <code>150.9 ms</code>, Node <code>1.50 s</code>, Python <code>2.80 s</code></td>
+                <td>Blood <code>3.13 ms</code> (<code>41.7 MB</code>) vs Rust <code>3.23 ms</code> (<code>48.7 MB</code>)</td>
+                <td>Blood <code>376 KB</code> (<code>191 KB</code>) vs Rust <code>449 KB</code> (<code>250 KB</code>)</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://github.com/medlabib/bloodanything/tree/main/examples/powertoys-cmdpal-cli">cmdpal</a> (25k cmds)</th>
+                <td>Blood <code>1.97 ms</code> vs Rust <code>2.47 ms</code>, Python <code>63.0 ms</code>, .NET <code>81.8 ms</code>, Node <code>210.1 ms</code></td>
+                <td>Blood <code>3.83 s</code> CPU (<code>3.92 s</code> wall) vs Rust <code>4.30 s</code>, .NET <code>5.93 s</code>, Node <code>14.69 s</code>, Python <code>169.45 s</code></td>
+                <td>Blood <code>9.36 ms</code> (<code>61.1 MB</code>) vs Rust <code>10.77 ms</code> (<code>81.8 MB</code>), .NET <code>11.59 ms</code> (<code>111.9 MB</code>)</td>
+                <td>Blood <code>372 KB</code> (<code>188 KB</code>) vs Rust <code>463 KB</code> (<code>257 KB</code>)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section aria-labelledby="examples-heading">
+        <h2 id="examples-heading">Verified examples</h2>
+        <div tabindex="0" role="region" aria-labelledby="examples-caption" class="table-wrapper">
+          <table>
+            <caption id="examples-caption">Included single-module and full-application migration examples</caption>
+            <thead>
+              <tr>
+                <th scope="col">Example</th>
+                <th scope="col">Source language</th>
+                <th scope="col">Target bridge</th>
+                <th scope="col">Gate status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><a href="https://github.com/medlabib/bloodanything/tree/main/examples/py-json-normalizer">py-json-normalizer</a></th>
+                <td>Python</td>
+                <td>Native C ABI (<code>cdylib</code> + <code>ctypes</code>)</td>
+                <td><code>6/6</code> PASS (5.50x)</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://github.com/medlabib/bloodanything/tree/main/examples/ts-markdown-parser">ts-markdown-parser</a></th>
+                <td>TypeScript</td>
+                <td>Micro-Wasm (<code>wasm32</code>, <code>277 KB</code> / <code>100 KB</code> gz)</td>
+                <td><code>4/4</code> PASS (0.95x parity)</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://github.com/medlabib/bloodanything/tree/main/examples/go-rate-limiter">go-rate-limiter</a></th>
+                <td>Go</td>
+                <td>Native C ABI (<code>cgo</code> + <code>verify.spec</code>)</td>
+                <td><code>3/3</code> PASS (proved)</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://github.com/medlabib/bloodanything/tree/main/examples/spotify-audio-rangeset">spotify-audio-rangeset</a></th>
+                <td>Python (+ Rust <code>librespot</code>, TS)</td>
+                <td>Native C ABI (<code>cdylib</code> + <code>ctypes</code>)</td>
+                <td><code>20/20</code> PASS (9.76x FFI)</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://github.com/medlabib/bloodanything/tree/main/examples/powertoys-cmdpal-fuzzy">powertoys-cmdpal-fuzzy</a></th>
+                <td>Python (+ C# PowerToys, Rust, TS)</td>
+                <td>Native C ABI (<code>cdylib</code> + <code>ctypes</code>)</td>
+                <td><code>20/20</code> PASS (11.95x FFI)</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://github.com/medlabib/bloodanything/tree/main/examples/spotify-cli-app">spotify-cli-app</a></td>
+                <td>Full CLI (5 variants)</td>
+                <td>Standalone ELF + Native C ABI core</td>
+                <td><code>11/11</code> PASS (32.70x unit)</td>
+              </tr>
+              <tr>
+                <th scope="row"><a href="https://github.com/medlabib/bloodanything/tree/main/examples/powertoys-cmdpal-cli">powertoys-cmdpal-cli</a></th>
+                <td>Full CLI (6 variants)</td>
+                <td>Standalone ELF + Native C ABI core</td>
+                <td><code>12/12</code> PASS (25.02x unit)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section aria-labelledby="faq-heading">
+        <h2 id="faq-heading">Frequently asked questions</h2>
+        <div class="faq">
+          <details name="faq">
+            <summary>What languages can blood-anything port to Blood?</summary>
+            <p>Python (<code>ctypes</code> Native C ABI <code>cdylib</code>), Go (<code>cgo</code> Native C ABI <code>cdylib</code>), and TypeScript/JavaScript (zero-import <code>wasm32</code> Micro-Wasm), targeting Blood <code>v0.0.26</code>.</p>
+          </details>
+          <details name="faq">
+            <summary>How does the five-stage gate prevent broken or cheated ports?</summary>
+            <p>It checks SHA-256 fixture and harness digests, runs <code>blood --json check</code> and <code>blood test</code>, performs token-based anti-cheat scans (blocking unsafe/libc escapes, stubs, swallowed errors, and hardcoded literals), replays 100% of recorded cases through the compiled <code>cdylib</code> or Wasm artifact, and optionally verifies <code>verify.spec</code> invariants.</p>
+          </details>
+          <details name="faq">
+            <summary>Does blood-anything include an MCP server for coding agents?</summary>
+            <p>Yes: <code>blood-anything mcp --stdio</code> or <code>--http 127.0.0.1:8787</code> exposes the stateless MCP <code>2026-07-28</code> server with <code>doctor</code>, <code>analyze</code>, <code>record</code>, <code>bridge</code>, <code>gate</code>, <code>fuzz</code>, <code>bench</code>, <code>lift</code>, <code>cockpit</code>, on-disk tasks, the Cockpit UI, and live <code>blood guide</code> skills.</p>
+          </details>
+          <details name="faq">
+            <summary>Is blood-anything written in Blood or Rust?</summary>
+            <p>The host harness is an 11-crate Rust (Edition 2024) workspace. Generated shims and example ports under <code>examples/</code> are written in Blood.</p>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span>MIT License · Built by <a href="https://github.com/medlabib">@medlabib</a></span>
+      <ul>
+        <li><a href="https://github.com/medlabib/bloodanything">Source</a></li>
+        <li><a href="llms.txt">llms.txt</a></li>
+        <li><a href="sitemap.xml">sitemap.xml</a></li>
+        <li><a href="https://raw.githubusercontent.com/medlabib/bloodanything/main/blood-resource.json">blood-resource.json</a></li>
+        <li><a href="https://github.com/medlabib/bloodanything/blob/main/CITATION.cff">CITATION.cff</a></li>
+        <li><a href="https://github.com/medlabib/bloodanything/blob/main/SECURITY.md">Security</a></li>
+      </ul>
+    </footer>
+  </div>
+</body>
+</html>

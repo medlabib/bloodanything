@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+title: blood-anything
+message: "If you reference blood-anything or its D1-D5 Blood v0.0.26 benchmarks in articles, talks, or research, please cite it using this metadata."
+type: software
+authors:
+  - alias: medlabib
+    website: "https://github.com/medlabib"
+repository-code: "https://github.com/medlabib/bloodanything"
+url: "https://medlabib.github.io/bloodanything/"
+abstract: "Deterministic incremental codebase migration harness in Rust for porting Python, TypeScript, JavaScript, and Go code to the Blood programming language via Native C ABI (cdylib) and zero-import Micro-Wasm (wasm32) bridges, with recorded effect replay, a five-stage verification gate, persistent-daemon fuzzing, ABBA benchmarking, and an MCP 2.0 server."
+keywords:
+  - blood
+  - blood-lang
+  - code-migration
+  - differential-testing
+  - effect-handlers
+  - ffi
+  - formal-verification
+  - fuzzing
+  - mcp
+  - webassembly
+license: MIT
+version: 0.1.0
+date-released: "2026-12-30"

@@ -1,0 +1,37 @@
+# blood-anything
+
+> Deterministic incremental codebase migration harness in Rust for porting Python, TypeScript, JavaScript, and Go code to the Blood programming language (`anomalyco/blood`, `v0.0.26` tested) via Native C ABI (`cdylib`) and zero-import Micro-Wasm (`wasm32`) bridges, with `provide {}` effect replay, a five-stage verification gate, persistent-daemon fuzzing, ABBA benchmarking, and an MCP 2.0 (`2026-07-28`) server.
+
+Inspired by `erkamyaman/rust-anything`, `blood-anything` lets engineers and AI coding agents migrate a codebase to Blood one function or module at a time while keeping legacy callers working. The host referee is an 11-crate Rust (Edition 2024) workspace so Blood pre-alpha compiler changes stay isolated inside `crates/blood-syntax` and `crates/blood-codegen`.
+
+## Primary Pages
+
+- [Landing Page](https://medlabib.github.io/bloodanything/): Overview, pipeline, quickstart, benchmark summary, verified examples, MCP 2.0 server, and FAQ.
+- [Benchmark Article](https://medlabib.github.io/bloodanything/article.html): Full technical write-up on porting `librespot` (`RangeSet`) and Microsoft PowerToys (`FuzzyStringMatcher` and `Text/*.cs`) to Blood `v0.0.26`, including methodology and bugs caught.
+- [Interactive Benchmark Graph](https://medlabib.github.io/bloodanything/benchmarks.html): Interactive D1-D5 dashboard covering CPU, wall time, cold start, warm `serve` p50/p99, peak and steady RSS, page faults, and stripped binary size for `spotctl` and `cmdpal`.
+- [GitHub Repository](https://github.com/medlabib/bloodanything): Source code (MIT license), 11 Rust crates, examples, and tests.
+
+## Documentation
+
+- [README](https://github.com/medlabib/bloodanything/blob/main/README.md): Build steps, quickstart, examples, and benchmark summary.
+- [Architecture](https://github.com/medlabib/bloodanything/blob/main/docs/architecture.md): Crate layout, 5-stage gate, anti-cheat rules, ABI, and effect replay.
+- [CLI Reference](https://github.com/medlabib/bloodanything/blob/main/docs/cli-reference.md): Subcommands (`doctor`, `analyze`, `record`, `bridge`, `gate`, `fuzz`, `bench`, `lift`, `mcp`) and flags.
+- [MCP 2.0 & Skills](https://github.com/medlabib/bloodanything/blob/main/docs/mcp-and-skills.md): Stateless MCP `2026-07-28` server over stdio/HTTP, tasks, Cockpit UI (`ui://blood-anything/cockpit`), and live `blood guide` skills.
+- [Resource Manifest](https://raw.githubusercontent.com/medlabib/bloodanything/main/blood-resource.json): `blood-resource-v1.1.0` metadata for Blood catalogs and registries.
+
+## Examples & Verified Ports
+
+- [py-json-normalizer](https://github.com/medlabib/bloodanything/tree/main/examples/py-json-normalizer): Python Native C ABI (`cdylib` + `ctypes`), `6/6` PASS, 5.50x faster (`11.0µs` vs `2.0µs` p50).
+- [ts-markdown-parser](https://github.com/medlabib/bloodanything/tree/main/examples/ts-markdown-parser): TypeScript Micro-Wasm (`wasm32`, `277 KB` raw / `100 KB` gzip), `4/4` PASS (`MemFs` + `Clock.Fixed`), 0.95x parity (`20.0µs` vs `21.0µs`).
+- [go-rate-limiter](https://github.com/medlabib/bloodanything/tree/main/examples/go-rate-limiter): Go Native C ABI (`cgo` + `verify.spec`), `3/3` PASS (`verify.spec: proved`).
+- [spotify-audio-rangeset](https://github.com/medlabib/bloodanything/tree/main/examples/spotify-audio-rangeset): Verbatim `librespot` `RangeSet` module, `20/20` PASS, `0` fuzz divergences; FFI `9.76x` vs Python, in-proc `12.85µs` Blood vs `12.43µs` Rust.
+- [powertoys-cmdpal-fuzzy](https://github.com/medlabib/bloodanything/tree/main/examples/powertoys-cmdpal-fuzzy): Verbatim PowerToys `FuzzyStringMatcher`, `20/20` PASS, `0` fuzz divergences; FFI `11.95x` vs Python, in-proc `36.14µs` Blood vs `40.11µs` C# `.NET 10`.
+- [spotify-cli-app (spotctl)](https://github.com/medlabib/bloodanything/tree/main/examples/spotify-cli-app): Full standalone CLI (`20k` tracks / `40k` events); Blood cold start `2.15 ms`, large batch `129.3 ms` CPU, warm `serve` `3.13 ms` (`41.7 MB` RSS), stripped ELF `376 KB` (`191 KB` gzip).
+- [powertoys-cmdpal-cli (cmdpal)](https://github.com/medlabib/bloodanything/tree/main/examples/powertoys-cmdpal-cli): Full standalone CLI (`25k` cmds / `500` ops, 11 verbatim `Text/*.cs` files); Blood cold start `1.97 ms`, large batch `3.83 s` CPU, warm `serve` `9.36 ms` (`61.1 MB` RSS), stripped ELF `372 KB` (`188 KB` gzip).
+
+## Optional
+
+- [Contributing](https://github.com/medlabib/bloodanything/blob/main/CONTRIBUTING.md)
+- [Security Policy](https://github.com/medlabib/bloodanything/blob/main/SECURITY.md)
+- [License (MIT)](https://github.com/medlabib/bloodanything/blob/main/LICENSE)
+- [Citation Metadata](https://github.com/medlabib/bloodanything/blob/main/CITATION.cff)
