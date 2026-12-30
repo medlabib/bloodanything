@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="blood-dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>blood-anything benchmarks: spotctl and cmdpal</title>
+  <style>
+    :root, [data-theme="blood-dark"] {
+      --bg: #0d1218;
+      --surface: #131a22;
+      --surface-alt: #0f151c;
+      --border: #28323e;
+      --border-blood: #7f1d1d;
+      --text: #eef2f6;
+      --muted: #98a4b3;
+      --code: #fca5a5;
+      --primary: #dc2626;
+      --primary-hover: #ef4444;
+      --primary-ink: #ffffff;
+      --primary-soft: rgba(220, 38, 38, 0.14);
+      --c-blood: #dc2626;
+      --c-rustp: #e07a5f;
+      --c-rust: #c2410c;
+      --c-dotnet: #60a5fa;
+      --c-ts: #fbbf24;
+      --c-py: #8b9bb0;
+      --good: #34d399;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    [data-theme="blood-light"] {
+      --bg: #f8f5f5;
+      --surface: #ffffff;
+      --surface-alt: #f3eeee;
+      --border: #e4d8d8;
+      --border-blood: #dc2626;
+      --text: #181314;
+      --muted: #5c4f52;
+      --code: #991b1b;
+      --primary: #b91c1c;
+      --primary-hover: #991b1b;
+      --primary-ink: #ffffff;
+      --primary-soft: rgba(185, 28, 28, 0.10);
+      --c-blood: #b91c1c;
+      --c-rustp: #c2410c;
+      --c-rust: #9a3412;
+      --c-dotnet: #1d4ed8;
+      --c-ts: #b45309;
+      --c-py: #475569;
+      --good: #047857;
+      --shadow: 0 10px 26px rgba(24, 19, 20, 0.12);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif; }
+    a { color: var(--primary-hover); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; color: var(--code); background: var(--surface-alt); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; }
+    .blood-strip { height: 4px; background: linear-gradient(90deg, #ef4444, #dc2626, #991b1b, #450a0a); }
+    .wrap { max-width: 1260px; margin: 0 auto; padding: 24px 20px 44px; display: flex; flex-direction: column; gap: 18px; }
+    header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--border); padding-bottom: 18px; }
+    .brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    .brand img { width: 52px; height: 52px; border-radius: 12px; border: 1px solid var(--border-blood); display: block; flex-shrink: 0; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-weight: 600; }
+    .badge-blood { border-color: var(--border-blood); background: var(--primary-soft); color: var(--code); }
+    h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; line-height: 1.2; }
+    .lead { margin: 4px 0 0; color: var(--muted); font-size: 13px; max-width: 680px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .seg { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 3px; gap: 2px; overflow-x: auto; max-width: 100%; }
+    button { font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; border: 1px solid transparent; background: transparent; color: var(--muted); padding: 6px 11px; border-radius: 6px; white-space: nowrap; transition: background 0.12s, color 0.12s, border-color 0.12s; }
+    button:hover { color: var(--text); }
+    button[aria-selected="true"] { background: var(--primary); color: var(--primary-ink); }
+    button[aria-pressed="true"] { background: var(--primary-soft); color: var(--text); border-color: var(--primary); }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
+    .wl-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+    .wl-btn { background: var(--surface-alt); border-color: var(--border); padding: 4px 9px; }
+    .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .kpi { background: var(--surface); border: 1px solid var(--border); border-top: 2px solid var(--primary); border-radius: 12px; padding: 14px 16px; }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 24px; font-weight: 700; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 12px; color: var(--muted); }
+    .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+    .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .card h2 { margin: 0; font-size: 14px; font-weight: 700; }
+    .card-sub { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .key-pair { display: flex; gap: 10px; font-size: 12px; color: var(--muted); }
+    .bars { display: flex; flex-direction: column; gap: 10px; }
+    .bar-row { display: flex; flex-direction: column; gap: 4px; }
+    .bar-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; align-items: center; }
+    .bar-name { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-weight: 600; }
+    .tag { font-size: 11px; font-weight: 500; color: var(--muted); background: var(--surface-alt); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
+    .bar-num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .bar-num .sec { color: var(--muted); }
+    .track { width: 100%; height: 13px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+    .track-thin { height: 7px; border: none; margin-top: 2px; }
+    .fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+    .fill-sec { opacity: 0.45; }
+    .bar-row:hover .fill { filter: brightness(1.12); }
+    .card-note { border-top: 1px solid var(--border); padding-top: 8px; font-size: 12px; color: var(--muted); }
+    .svg-wrap { width: 100%; overflow-x: auto; }
+    .svg-grid { stroke: var(--border); stroke-dasharray: 3 3; stroke-width: 1; }
+    .svg-lbl { font-size: 12px; fill: var(--muted); }
+    .svg-val { font-size: 12px; fill: var(--text); font-weight: 600; }
+    .table-card { padding: 0; overflow: hidden; }
+    .table-head { padding: 12px 18px; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; white-space: nowrap; }
+    th { text-align: right; font-weight: 600; color: var(--muted); background: var(--surface-alt); border-bottom: 1px solid var(--border); padding: 9px 12px; }
+    th:first-child, td:first-child { text-align: left; padding-left: 18px; }
+    td { text-align: right; padding: 9px 12px; border-bottom: 1px solid var(--border); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    td:first-child { font-family: inherit; font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--surface-alt); }
+    footer { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--primary); border-radius: 10px; padding: 14px 18px; font-size: 12px; color: var(--muted); }
+    footer h3 { margin: 0 0 6px; color: var(--text); font-size: 13px; }
+    footer ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+    .foot-links { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+    #tip { position: fixed; z-index: 60; pointer-events: none; opacity: 0; background: var(--surface); border: 1px solid var(--border-blood); border-radius: 8px; padding: 8px 11px; font-size: 12px; color: var(--text); box-shadow: var(--shadow); max-width: 300px; transition: opacity 0.1s; }
+    #tip.show { opacity: 1; }
+    @media (max-width: 960px) {
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid2 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      .kpis { grid-template-columns: 1fr; }
+      h1 { font-size: 22px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="blood-strip"></div>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <img src="../assets/logo.png" alt="blood-anything" />
+        <div>
+          <div class="meta">
+            <span class="badge badge-blood">blood-anything</span>
+            <span>Linux x86_64 (4 vCPU)</span>
+            <span>Blood v0.0.26</span>
+            <span>Rust 1.100.0</span>
+            <span>.NET 10.0.115</span>
+            <span>Node v22.23.5</span>
+            <span>Python 3.12.16</span>
+          </div>
+          <h1>Full-system benchmark graph</h1>
+          <p class="lead">
+            CPU, wall time, cold startup, warm <code>serve</code> latency, peak and steady RAM, page faults, and binary size for
+            <code>spotctl</code> (librespot) and <code>cmdpal</code> (PowerToys).
+          </p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="seg" role="tablist" aria-label="App">
+          <button role="tab" data-app="spotctl" aria-selected="true">spotctl</button>
+          <button role="tab" data-app="cmdpal" aria-selected="false">cmdpal</button>
+          <button role="tab" data-app="compare" aria-selected="false">Side by side</button>
+        </div>
+        <div class="seg" role="group" aria-label="Scale">
+          <button data-scale="log" aria-pressed="true">Log</button>
+          <button data-scale="linear" aria-pressed="false">Linear</button>
+        </div>
+        <div class="seg" role="group" aria-label="Theme">
+          <button id="theme-btn" type="button">Light theme</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="toolbar">
+      <div id="legend" class="legend"></div>
+      <div id="wl-bar" class="wl-bar"></div>
+    </section>
+
+    <section id="kpis" class="kpis"></section>
+    <main id="content" style="display:flex;flex-direction:column;gap:16px;"></main>
+
+    <footer>
+      <h3>Parity and measurement notes</h3>
+      <ul>
+        <li>Blood <code>v0.0.26</code> <code>std.sys.write_text</code> runs atomic durable writes (<code>temp -&gt; fsync -&gt; renameat -&gt; fsync</code>, 2-4 <code>fsync</code> calls per run, confirmed with <code>strace</code>). Rust, .NET, Node, and Python use buffered writes with 0 <code>fsync</code> calls. On <code>cmdpal</code> <code>large_ops</code>, Blood's ABBA run stalled on disk flush contention (<code>27,464 ms</code> wall, <code>3,058.5 ms</code> CPU); a quiet-disk repeat ran in <code>3,081.5 ms</code> wall and <code>3,041.7 ms</code> CPU (<code>98.7%</code> avg CPU).</li>
+        <li>Default Rust compiles for <code>x86-64</code> with overflow checks off. <code>rust_parity</code> adds <code>-C target-cpu=x86-64-v3 -C overflow-checks=yes</code> to match Blood defaults. C# runs on .NET 10.0 RyuJIT (<code>Release</code>, <code>Optimize=true</code>).</li>
+        <li>Data comes from Python <code>os.wait4</code> kernel <code>rusage</code>, 2 ms <code>/proc/&lt;pid&gt;/stat</code> sampling, <code>/proc/&lt;pid&gt;/status</code> (<code>VmRSS</code>/<code>VmHWM</code>), and 15 ABBA samples. <code>majflt_max = 0</code> on every run. Every variant matches canonical <code>state_hash</code> and <code>result_hash</code>.</li>
+        <li>Standalone Blood and Rust ELFs link only <code>libc</code>. .NET 10 adds a <code>75.6 MB</code> shared runtime (<code>40.4 KB</code> DLL plus <code>79.8 KB</code> apphost). Node v22 is <code>124.9 MB</code>. Python 3.12 uses a <code>17.7 KB</code> launcher plus shared stdlib and <code>libpython</code>.</li>
+      </ul>
+      <div class="foot-links">
+        <span><a href="../README.md">README</a> | <a href="../examples/spotify-cli-app/README.md">spotctl README</a> | <a href="../examples/powertoys-cmdpal-cli/README.md">cmdpal README</a></span>
+        <span>Hover any bar or point for exact p50, p95, and p99 values.</span>
+      </div>
+    </footer>
+  </div>
+
+  <div id="tip"></div>
+
+  <script>
+    const COLORS = {
+      blood: 'var(--c-blood)',
+      rust_parity: 'var(--c-rustp)',
+      orig: 'var(--c-rust)',
+      csharp_orig: 'var(--c-dotnet)',
+      ts: 'var(--c-ts)',
+      python: 'var(--c-py)',
+    };
+    const LABELS = {
+      blood: 'Blood v0.0.26',
+      rust_parity: 'Rust (parity)',
+      orig: 'Rust (default)',
+      csharp_orig: 'C# .NET 10',
+      ts: 'TypeScript (Node 22)',
+      python: 'Python 3.12',
+    };
+
+    const DATA = {
+      spotctl: {
+        variants: ['blood', 'orig', 'rust_parity', 'ts', 'python'],
+        workloads: [
+          { id: 'small', label: 'Small (200/400)', stateSize: '39.6 KB' },
+          { id: 'medium', label: 'Medium (2k/4k)', stateSize: '398.1 KB' },
+          { id: 'large', label: 'Large 10x (20k/40k)', stateSize: '4.02 MB' },
+        ],
+        serveWorkloads: ['medium', 'large'],
+        cold: {
+          blood:       { p50: 2.145,   p95: 2.562,   p99: 2.568,   rss: 12928, minflt: 192 },
+          orig:        { p50: 2.369,   p95: 2.998,   p99: 3.878,   rss: 12928, minflt: 213 },
+          rust_parity: { p50: 2.422,   p95: 2.507,   p99: 2.522,   rss: 12928, minflt: 212 },
+          python:      { p50: 71.522,  p95: 78.532,  p99: 101.001, rss: 12928, minflt: 2995 },
+          ts:          { p50: 187.158, p95: 201.376, p99: 225.611, rss: 60352, minflt: 18464 },
+        },
+        batch: {
+          small: {
+            orig:        { wall: 4.594,    wall95: 7.66,    ops: 130604, user: 4.40,    sys: 0.00,   cpu: 4.58,    cpu1k: 7.638,   avgCpu: 103, peakCpu: 109, rss: 12928,  minflt: 261 },
+            rust_parity: { wall: 4.330,    wall95: 5.92,    ops: 138567, user: 4.41,    sys: 0.00,   cpu: 4.62,    cpu1k: 7.703,   avgCpu: 107, peakCpu: 110, rss: 12928,  minflt: 260 },
+            blood:       { wall: 16.961,   wall95: 24.09,   ops: 35376,  user: 4.01,    sys: 1.13,   cpu: 4.44,    cpu1k: 7.402,   avgCpu: 27,  peakCpu: 28,  rss: 12928,  minflt: 272 },
+            ts:          { wall: 222.256,  wall95: 267.94,  ops: 2700,   user: 262.28,  sys: 73.02,  cpu: 344.09,  cpu1k: 573.488, avgCpu: 155, peakCpu: 897, rss: 62832,  minflt: 18996 },
+            python:      { wall: 105.553,  wall95: 110.43,  ops: 5684,   user: 85.68,   sys: 15.87,  cpu: 101.06,  cpu1k: 168.438, avgCpu: 99,  peakCpu: 452, rss: 12928,  minflt: 3092 },
+          },
+          medium: {
+            orig:        { wall: 16.432,   wall95: 20.49,   ops: 365144, user: 16.12,   sys: 0.00,   cpu: 16.67,   cpu1k: 2.778,   avgCpu: 101, peakCpu: 448, rss: 13312,  minflt: 629 },
+            rust_parity: { wall: 17.698,   wall95: 21.18,   ops: 339024, user: 15.01,   sys: 3.75,   cpu: 17.70,   cpu1k: 2.950,   avgCpu: 102, peakCpu: 444, rss: 13312,  minflt: 628 },
+            blood:       { wall: 27.321,   wall95: 30.76,   ops: 219614, user: 8.07,    sys: 5.25,   cpu: 13.31,   cpu1k: 2.219,   avgCpu: 49,  peakCpu: 426, rss: 13312,  minflt: 814 },
+            ts:          { wall: 326.350,  wall95: 370.21,  ops: 18385,  user: 410.53,  sys: 93.64,  cpu: 507.75,  cpu1k: 84.624,  avgCpu: 149, peakCpu: 902, rss: 71120,  minflt: 21373 },
+            python:      { wall: 321.415,  wall95: 347.94,  ops: 18668,  user: 303.75,  sys: 20.10,  cpu: 318.25,  cpu1k: 53.041,  avgCpu: 99,  peakCpu: 456, rss: 14732,  minflt: 3898 },
+          },
+          large: {
+            orig:        { wall: 159.913,  wall95: 193.18,  ops: 375205, user: 140.05,  sys: 15.39,  cpu: 150.86,  cpu1k: 2.514,   avgCpu: 96,  peakCpu: 846, rss: 17504,  minflt: 4670 },
+            rust_parity: { wall: 163.261,  wall95: 182.44,  ops: 367510, user: 135.34,  sys: 19.92,  cpu: 154.68,  cpu1k: 2.578,   avgCpu: 100, peakCpu: 449, rss: 17504,  minflt: 4669 },
+            blood:       { wall: 169.834,  wall95: 193.47,  ops: 353287, user: 76.82,   sys: 52.46,  cpu: 129.28,  cpu1k: 2.155,   avgCpu: 75,  peakCpu: 448, rss: 25396,  minflt: 6557 },
+            ts:          { wall: 1129.697, wall95: 1286.06, ops: 53112,  user: 1303.58, sys: 195.20, cpu: 1499.04, cpu1k: 24.984,  avgCpu: 135, peakCpu: 880, rss: 137472, minflt: 39665 },
+            python:      { wall: 2849.172, wall95: 2933.10, ops: 21059,  user: 2745.37, sys: 55.23,  cpu: 2800.60, cpu1k: 46.677,  avgCpu: 98,  peakCpu: 465, rss: 41764,  minflt: 12371 },
+          },
+        },
+        serve: {
+          medium: {
+            blood:       { p50: 344.0,    p95: 392.1,    p99: 415.2,    ops: 2907.0, rss: 5116,  hwm: 5116,  mem: '66,908 allocs / 11.74 MB / 0 copies' },
+            rust_parity: { p50: 359.2,    p95: 419.2,    p99: 466.3,    ops: 2783.9, rss: 6184,  hwm: 6468 },
+            orig:        { p50: 360.2,    p95: 412.5,    p99: 416.8,    ops: 2776.1, rss: 6180,  hwm: 6524 },
+            ts:          { p50: 25564.2,  p95: 27283.8,  p99: 30882.0,  ops: 39.1,   rss: 73168, hwm: 73168 },
+            python:      { p50: 54711.3,  p95: 67967.8,  p99: 72063.0,  ops: 18.3,   rss: 13552, hwm: 13896 },
+          },
+          large: {
+            blood:       { p50: 3125.0,   p95: 3495.7,   p99: 4148.9,   ops: 320.0,  rss: 41680, hwm: 41680, mem: '142,012 allocs / 56.58 MB / 0 copies' },
+            orig:        { p50: 3226.4,   p95: 3385.9,   p99: 3449.7,   ops: 309.9,  rss: 48704, hwm: 55228 },
+            rust_parity: { p50: 3233.0,   p95: 3358.4,   p99: 3627.5,   ops: 309.3,  rss: 48708, hwm: 55300 },
+            ts:          { p50: 226079.1, p95: 252105.6, p99: 255232.5, ops: 4.4,    rss: 97356, hwm: 97356 },
+            python:      { p50: 540735.4, p95: 586106.6, p99: 591193.3, ops: 1.8,    rss: 30096, hwm: 33716 },
+          },
+        },
+        marginalLabel: 'marginal RSS (2k to 20k)',
+        marginalUnit: 'B/track',
+        marginal: { python: 941.2, ts: 1376.0, blood: 2080.1, orig: 2419.1, rust_parity: 2419.1 },
+        binaries: [
+          { key: 'blood',       raw: 375984, stripped: 375976, gzip: 190888, runtime: 'libc only' },
+          { key: 'orig',        raw: 566144, stripped: 449184, gzip: 249883, runtime: 'libc only' },
+          { key: 'rust_parity', raw: 574248, stripped: 456424, gzip: 252855, runtime: 'libc only' },
+          { key: 'ts',          raw: 23573,  stripped: null,   gzip: 6330,   runtime: 'Node v22 (124.9 MB)', runtimeBytes: 124909296 },
+          { key: 'python',      raw: 20693,  stripped: null,   gzip: 4865,   runtime: 'CPython 3.12 (17.7 KB + stdlib)' },
+        ],
+        coreUnit: { name: 'spot_core_py_run_spot_core', bloodUs: 20.0, pythonUs: 654.0, speedup: 32.70, gate: '11/11 PASS', fuzz: '0 div (600 iters)' },
+        scaling: [
+          { key: 'orig',        ratio: 9.73, label: 'Wall 10x' },
+          { key: 'rust_parity', ratio: 9.22, label: 'Wall 10x' },
+          { key: 'blood',       ratio: 6.22, label: 'Wall 10x (fsync amortized)' },
+          { key: 'ts',          ratio: 3.46, label: 'Wall 10x (startup amortized)' },
+          { key: 'python',      ratio: 8.86, label: 'Wall 10x' },
+        ],
+      },
+      cmdpal: {
+        variants: ['blood', 'rust_parity', 'orig', 'csharp_orig', 'ts', 'python'],
+        workloads: [
+          { id: 'small',     label: 'Small (250/100)',         stateSize: '73.3 KB' },
+          { id: 'medium',    label: 'Medium (2.5k/500)',       stateSize: '737.9 KB' },
+          { id: 'large_ops', label: 'Large-Ops 10x (2.5k/5k)', stateSize: '737.9 KB' },
+          { id: 'large_cat', label: 'Large-Cat 10x (25k/500)', stateSize: '7.43 MB' },
+        ],
+        serveWorkloads: ['medium', 'large_cat'],
+        cold: {
+          blood:       { p50: 1.973,   p95: 2.081,   p99: 2.111,   rss: 13184, minflt: 193 },
+          rust_parity: { p50: 2.400,   p95: 2.959,   p99: 3.178,   rss: 13184, minflt: 213 },
+          orig:        { p50: 2.474,   p95: 2.689,   p99: 2.760,   rss: 13184, minflt: 212 },
+          python:      { p50: 62.998,  p95: 71.931,  p99: 72.999,  rss: 13184, minflt: 2914 },
+          csharp_orig: { p50: 81.798,  p95: 94.795,  p99: 98.465,  rss: 19088, minflt: 5246 },
+          ts:          { p50: 210.072, p95: 221.934, p99: 228.932, rss: 60140, minflt: 18400 },
+        },
+        batch: {
+          small: {
+            csharp_orig: { wall: 195.071,    wall95: 236.09,   ops: 512.6,  user: 141.42,    sys: 36.54,  cpu: 178.59,    cpu1k: 1785.9,   avgCpu: 92,  peakCpu: 873, rss: 23200,  minflt: 6383 },
+            orig:        { wall: 11.306,     wall95: 14.66,    ops: 8844.6, user: 7.36,      sys: 3.68,   cpu: 11.14,     cpu1k: 111.4,    avgCpu: 103, peakCpu: 436, rss: 13568,  minflt: 324 },
+            rust_parity: { wall: 10.779,     wall95: 15.53,    ops: 9277.7, user: 10.91,     sys: 0.00,   cpu: 11.06,     cpu1k: 110.6,    avgCpu: 103, peakCpu: 103, rss: 13568,  minflt: 326 },
+            blood:       { wall: 39.158,     wall95: 55.01,    ops: 2553.8, user: 10.58,     sys: 0.43,   cpu: 11.24,     cpu1k: 112.4,    avgCpu: 31,  peakCpu: 459, rss: 13568,  minflt: 351 },
+            ts:          { wall: 295.090,    wall95: 341.56,   ops: 338.9,  user: 344.63,    sys: 63.55,  cpu: 404.63,    cpu1k: 4046.3,   avgCpu: 138, peakCpu: 891, rss: 65016,  minflt: 19655 },
+            python:      { wall: 442.434,    wall95: 503.00,   ops: 226.0,  user: 405.28,    sys: 16.12,  cpu: 428.92,    cpu1k: 4289.2,   avgCpu: 99,  peakCpu: 899, rss: 13568,  minflt: 3165 },
+          },
+          medium: {
+            csharp_orig: { wall: 816.819,    wall95: 926.88,   ops: 612.1,  user: 881.01,    sys: 64.52,  cpu: 951.83,    cpu1k: 1903.7,   avgCpu: 117, peakCpu: 866, rss: 41488,  minflt: 11058 },
+            orig:        { wall: 380.368,    wall95: 515.23,   ops: 1314.5, user: 368.25,    sys: 7.98,   cpu: 373.11,    cpu1k: 746.2,    avgCpu: 95,  peakCpu: 897, rss: 13784,  minflt: 1295 },
+            rust_parity: { wall: 346.510,    wall95: 454.74,   ops: 1443.0, user: 337.71,    sys: 7.94,   cpu: 344.52,    cpu1k: 689.0,    avgCpu: 99,  peakCpu: 461, rss: 13784,  minflt: 1297 },
+            blood:       { wall: 360.554,    wall95: 434.17,   ops: 1386.8, user: 319.26,    sys: 9.40,   cpu: 329.46,    cpu1k: 658.9,    avgCpu: 90,  peakCpu: 461, rss: 13784,  minflt: 1701 },
+            ts:          { wall: 1576.064,   wall95: 1746.79,  ops: 317.2,  user: 1671.36,   sys: 93.00,  cpu: 1768.27,   cpu1k: 3536.5,   avgCpu: 110, peakCpu: 901, rss: 84744,  minflt: 24758 },
+            python:      { wall: 17709.409,  wall95: 18519.30, ops: 28.2,   user: 17351.32,  sys: 31.99,  cpu: 17366.92,  cpu1k: 34733.8,  avgCpu: 98,  peakCpu: 465, rss: 20636,  minflt: 5590 },
+          },
+          large_ops: {
+            csharp_orig: { wall: 4259.969,   wall95: 4327.91,  ops: 1173.7, user: 4488.87,   sys: 103.84, cpu: 4592.72,   cpu1k: 918.5,    avgCpu: 108, peakCpu: 847, rss: 60564,  minflt: 15979 },
+            orig:        { wall: 3136.884,   wall95: 3334.58,  ops: 1593.9, user: 3094.02,   sys: 4.00,   cpu: 3098.02,   cpu1k: 619.6,    avgCpu: 98,  peakCpu: 459, rss: 14084,  minflt: 1337 },
+            rust_parity: { wall: 3226.419,   wall95: 3595.36,  ops: 1549.7, user: 3184.87,   sys: 7.69,   cpu: 3184.87,   cpu1k: 637.0,    avgCpu: 99,  peakCpu: 466, rss: 14084,  minflt: 1337 },
+            blood:       { wall: 27464.322,  wall95: 39109.86, ops: 182.1,  user: 3050.49,   sys: 8.01,   cpu: 3058.49,   cpu1k: 611.7,    avgCpu: 11,  peakCpu: 872, rss: 14084,  minflt: 1791, wallQuiet: 3081.5 },
+            ts:          { wall: 11948.391,  wall95: 12144.29, ops: 418.5,  user: 12052.91,  sys: 103.08, cpu: 12138.48,  cpu1k: 2427.7,   avgCpu: 101, peakCpu: 894, rss: 85436,  minflt: 25002 },
+            python:      { wall: 172217.337, wall95: 172217.3, ops: 29.0,   user: 170503.97, sys: 29.96,  cpu: 170533.93, cpu1k: 34106.8,  avgCpu: 99,  peakCpu: 464, rss: 20636,  minflt: 5629, tag: 'n=1' },
+          },
+          large_cat: {
+            csharp_orig: { wall: 5600.424,   wall95: 6019.45,  ops: 89.3,   user: 5760.22,   sys: 134.77, cpu: 5933.81,   cpu1k: 11867.6,  avgCpu: 105, peakCpu: 889, rss: 94756,  minflt: 32590 },
+            orig:        { wall: 4328.679,   wall95: 4520.18,  ops: 115.5,  user: 4234.26,   sys: 55.88,  cpu: 4302.90,   cpu1k: 8605.8,   avgCpu: 99,  peakCpu: 884, rss: 39444,  minflt: 11073 },
+            rust_parity: { wall: 4444.201,   wall95: 4455.42,  ops: 112.5,  user: 4327.89,   sys: 44.01,  cpu: 4415.86,   cpu1k: 8831.7,   avgCpu: 100, peakCpu: 462, rss: 39464,  minflt: 11075 },
+            blood:       { wall: 3924.124,   wall95: 10972.08, ops: 127.4,  user: 3781.03,   sys: 67.06,  cpu: 3833.02,   cpu1k: 7666.0,   avgCpu: 96,  peakCpu: 466, rss: 58548,  minflt: 14933 },
+            ts:          { wall: 14160.193,  wall95: 14411.80, ops: 35.3,   user: 14233.41,  sys: 415.61, cpu: 14687.30,  cpu1k: 29374.6,  avgCpu: 104, peakCpu: 897, rss: 298560, minflt: 84021 },
+            python:      { wall: 171013.080, wall95: 171013.1, ops: 2.9,    user: 169271.60, sys: 175.18, cpu: 169446.77, cpu1k: 338893.5, avgCpu: 99,  peakCpu: 466, rss: 108424, minflt: 29969, tag: 'n=1' },
+          },
+        },
+        serve: {
+          medium: {
+            blood:       { p50: 805.0,    p95: 916.9,    p99: 1066.3,   ops: 1242.3, rss: 7160,   hwm: 7160,   mem: '44,542 allocs / 40.07 MB / 0 copies' },
+            rust_parity: { p50: 836.3,    p95: 951.6,    p99: 1042.3,   ops: 1195.8, rss: 9232,   hwm: 9932 },
+            orig:        { p50: 855.3,    p95: 1002.1,   p99: 1052.1,   ops: 1169.1, rss: 9232,   hwm: 9864 },
+            csharp_orig: { p50: 1119.0,   p95: 1665.0,   p99: 1675.5,   ops: 893.7,  rss: 46384,  hwm: 46384 },
+            ts:          { p50: 2833.1,   p95: 3472.3,   p99: 6068.9,   ops: 353.0,  rss: 80680,  hwm: 81128 },
+            python:      { p50: 26605.0,  p95: 29396.6,  p99: 35898.3,  ops: 37.6,   rss: 19100,  hwm: 19100 },
+          },
+          large_cat: {
+            blood:       { p50: 9362.6,   p95: 9776.2,   p99: 10102.0,  ops: 106.8,  rss: 61112,  hwm: 62132,  mem: '353,212 allocs / 214.10 MB / 0 copies' },
+            rust_parity: { p50: 10608.8,  p95: 11353.4,  p99: 11447.3,  ops: 94.3,   rss: 81780,  hwm: 90324 },
+            orig:        { p50: 10774.3,  p95: 11742.6,  p99: 12229.8,  ops: 92.8,   rss: 81780,  hwm: 90324 },
+            csharp_orig: { p50: 11585.7,  p95: 13788.5,  p99: 16142.1,  ops: 86.3,   rss: 111900, hwm: 111900 },
+            ts:          { p50: 30246.1,  p95: 31262.7,  p99: 34837.8,  ops: 33.1,   rss: 117016, hwm: 151984 },
+            python:      { p50: 360851.7, p95: 419713.7, p99: 427334.9, ops: 2.8,    rss: 89864,  hwm: 89864 },
+          },
+        },
+        marginalLabel: 'marginal RSS (2.5k to 25k)',
+        marginalUnit: 'B/cmd',
+        marginal: { ts: 1653.7, blood: 2455.4, csharp_orig: 2981.7, python: 3220.5, orig: 3301.7, rust_parity: 3301.7 },
+        binaries: [
+          { key: 'blood',       raw: 371912, stripped: 371904, gzip: 188246, runtime: 'libc only' },
+          { key: 'orig',        raw: 583576, stripped: 463312, gzip: 256781, runtime: 'libc only' },
+          { key: 'rust_parity', raw: 589640, stripped: 468720, gzip: 259212, runtime: 'libc only' },
+          { key: 'csharp_orig', raw: 120248, stripped: 79800,  gzip: 51424,  runtime: '.NET 10 (75.6 MB)', runtimeBytes: 75581566 },
+          { key: 'ts',          raw: 18697,  stripped: null,   gzip: 5323,   runtime: 'Node v22 (124.9 MB)', runtimeBytes: 124909296 },
+          { key: 'python',      raw: 16462,  stripped: null,   gzip: 4062,   runtime: 'CPython 3.12 (17.7 KB + stdlib)' },
+        ],
+        coreUnit: { name: 'cmdpal_core_py_score_cmdpal_batch', bloodUs: 60.0, pythonUs: 1501.0, speedup: 25.02, gate: '12/12 PASS', fuzz: '0 div (300 iters)' },
+        scaling: [
+          { key: 'csharp_orig', ratio: 4.83, label: 'Large-Ops CPU 10x' },
+          { key: 'orig',        ratio: 8.30, label: 'Large-Ops CPU 10x' },
+          { key: 'rust_parity', ratio: 9.24, label: 'Large-Ops CPU 10x' },
+          { key: 'blood',       ratio: 9.28, label: 'Large-Ops CPU 10x' },
+          { key: 'ts',          ratio: 6.86, label: 'Large-Ops CPU 10x' },
+          { key: 'python',      ratio: 9.82, label: 'Large-Ops CPU 10x' },
+        ],
+      },
+    };
+
+    let state = { app: 'spotctl', scale: 'log', workload: 'large', quietDisk: true };
+    const tip = document.getElementById('tip');
+    function showTip(ev, html) {
+      tip.innerHTML = html;
+      tip.classList.add('show');
+      const pad = 14;
+      const r = tip.getBoundingClientRect();
+      let x = ev.clientX + pad, y = ev.clientY + pad;
+      if (x + r.width > window.innerWidth - 8) x = ev.clientX - r.width - pad;
+      if (y + r.height > window.innerHeight - 8) y = ev.clientY - r.height - pad;
+      tip.style.left = Math.max(8, x) + 'px';
+      tip.style.top = Math.max(8, y) + 'px';
+    }
+    const hideTip = () => tip.classList.remove('show');
+    const fmtMs = v => v >= 1000 ? (v / 1000).toFixed(2) + ' s' : v >= 10 ? v.toFixed(1) + ' ms' : v.toFixed(2) + ' ms';
+    const fmtUs = v => v >= 1000 ? (v / 1000).toFixed(2) + ' ms' : v.toFixed(1) + ' us';
+    const fmtKB = kb => kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb.toLocaleString() + ' KB';
+    const fmtBytes = b => b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : b >= 1e3 ? (b / 1e3).toFixed(1) + ' KB' : b + ' B';
+
+    function frac(val, minPos, maxVal) {
+      if (val <= 0) return 0;
+      if (state.scale === 'linear') return Math.max(0.015, Math.min(1, val / maxVal));
+      const lo = Math.log10(Math.max(minPos, 0.1));
+      const hi = Math.log10(Math.max(maxVal, minPos * 1.1));
+      return Math.max(0.03, Math.min(1, (Math.log10(Math.max(val, minPos)) - lo) / Math.max(0.001, hi - lo)));
+    }
+
+    function barCard(title, subtitle, rows, fmt, opts = {}) {
+      const vals = rows.flatMap(r => [r.value, r.secondary || 0]).filter(v => v > 0);
+      const maxVal = opts.maxVal || Math.max(...vals, 1);
+      const minPos = opts.minPos || Math.min(...vals, 1) * 0.5;
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `<div class="card-head"><div><h2>${title}</h2><p class="card-sub">${subtitle}</p></div>${opts.secondaryLabel ? `<div class="key-pair"><span>${opts.primaryLabel || 'Primary'}</span><span>/ ${opts.secondaryLabel}</span></div>` : ''}</div>`;
+      const list = document.createElement('div');
+      list.className = 'bars';
+      rows.forEach(r => {
+        const el = document.createElement('div');
+        el.className = 'bar-row';
+        const p1 = (frac(r.value, minPos, maxVal) * 100).toFixed(2);
+        const p2 = r.secondary != null ? (frac(r.secondary, minPos, maxVal) * 100).toFixed(2) : null;
+        el.innerHTML = `
+          <div class="bar-meta">
+            <span class="bar-name"><span class="swatch" style="background:${r.color}"></span><span>${r.label}</span>${r.tag ? `<span class="tag">${r.tag}</span>` : ''}</span>
+            <span class="bar-num">${fmt(r.value)}${p2 !== null && opts.inlineSec ? ` <span class="sec">/ ${fmt(r.secondary)}</span>` : ''}</span>
+          </div>
+          <div class="track"><div class="fill" style="width:${p1}%;background:${r.color}"></div></div>
+          ${p2 !== null ? `<div class="track track-thin"><div class="fill fill-sec" style="width:${p2}%;background:${r.color}"></div></div>` : ''}
+        `;
+        el.addEventListener('mousemove', e => showTip(e, r.tip || `<b>${r.label}</b><br/>${fmt(r.value)}`));
+        el.addEventListener('mouseleave', hideTip);
+        list.appendChild(el);
+      });
+      card.appendChild(list);
+      if (opts.note) {
+        const n = document.createElement('div');
+        n.className = 'card-note';
+        n.innerHTML = opts.note;
+        card.appendChild(n);
+      }
+      return card;
+    }
+
+    function scatterCard(title, subtitle, pts, xLbl, yLbl, xFmt, yFmt) {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `<div><h2>${title}</h2><p class="card-sub">${subtitle}</p></div>`;
+      const W = 540, H = 265, padL = 64, padR = 24, padT = 18, padB = 42;
+      const pw = W - padL - padR, ph = H - padT - padB;
+      const isLog = state.scale === 'log';
+      const tx = v => isLog ? Math.log10(Math.max(v, 0.1)) : v;
+      const ty = v => isLog ? Math.log10(Math.max(v, 1)) : v;
+      const xs = pts.map(p => tx(p.x)), ys = pts.map(p => ty(p.y));
+      const minX = Math.min(...xs), maxX = Math.max(...xs), rx = Math.max(0.2, maxX - minX);
+      const minY = Math.min(...ys), maxY = Math.max(...ys), ry = Math.max(0.2, maxY - minY);
+      const sx = v => padL + ((tx(v) - (minX - rx * 0.12)) / (rx * 1.24)) * pw;
+      const sy = v => padT + ph - ((ty(v) - (minY - ry * 0.15)) / (ry * 1.30)) * ph;
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      svg.style.cssText = 'width:100%;min-width:360px;height:auto;display:block;';
+      for (let i = 0; i <= 4; i++) {
+        const y = padT + (ph * i) / 4;
+        const l = document.createElementNS(ns, 'line');
+        l.setAttribute('x1', padL); l.setAttribute('x2', W - padR); l.setAttribute('y1', y); l.setAttribute('y2', y); l.setAttribute('class', 'svg-grid');
+        svg.appendChild(l);
+        const rv = (minY - ry * 0.15) + ((4 - i) / 4) * (ry * 1.30);
+        const t = document.createElementNS(ns, 'text');
+        t.setAttribute('x', padL - 8); t.setAttribute('y', y + 4); t.setAttribute('text-anchor', 'end'); t.setAttribute('class', 'svg-lbl');
+        t.textContent = yFmt(isLog ? Math.pow(10, rv) : rv);
+        svg.appendChild(t);
+      }
+      for (let i = 0; i <= 4; i++) {
+        const x = padL + (pw * i) / 4;
+        const l = document.createElementNS(ns, 'line');
+        l.setAttribute('x1', x); l.setAttribute('x2', x); l.setAttribute('y1', padT); l.setAttribute('y2', padT + ph); l.setAttribute('class', 'svg-grid');
+        svg.appendChild(l);
+        const rv = (minX - rx * 0.12) + (i / 4) * (rx * 1.24);
+        const t = document.createElementNS(ns, 'text');
+        t.setAttribute('x', x); t.setAttribute('y', padT + ph + 18); t.setAttribute('text-anchor', 'middle'); t.setAttribute('class', 'svg-lbl');
+        t.textContent = xFmt(isLog ? Math.pow(10, rv) : rv);
+        svg.appendChild(t);
+      }
+      const xl = document.createElementNS(ns, 'text');
+      xl.setAttribute('x', padL + pw / 2); xl.setAttribute('y', H - 6); xl.setAttribute('text-anchor', 'middle'); xl.setAttribute('class', 'svg-lbl');
+      xl.textContent = xLbl + (isLog ? ' (log)' : '');
+      svg.appendChild(xl);
+      const yl = document.createElementNS(ns, 'text');
+      yl.setAttribute('transform', `translate(15 ${padT + ph / 2}) rotate(-90)`); yl.setAttribute('text-anchor', 'middle'); yl.setAttribute('class', 'svg-lbl');
+      yl.textContent = yLbl + (isLog ? ' (log)' : '');
+      svg.appendChild(yl);
+      const hint = document.createElementNS(ns, 'text');
+      hint.setAttribute('x', padL + 8); hint.setAttribute('y', padT + ph - 8); hint.setAttribute('class', 'svg-lbl');
+      hint.textContent = 'lower-left = faster and less RAM';
+      svg.appendChild(hint);
+      pts.forEach(p => {
+        const cx = sx(p.x), cy = sy(p.y);
+        const g = document.createElementNS(ns, 'g');
+        g.style.cursor = 'pointer';
+        const c = document.createElementNS(ns, 'circle');
+        c.setAttribute('cx', cx); c.setAttribute('cy', cy); c.setAttribute('r', p.key === 'blood' ? 9 : 7);
+        c.setAttribute('fill', p.color); c.setAttribute('stroke', 'var(--surface)'); c.setAttribute('stroke-width', 2);
+        g.appendChild(c);
+        const t = document.createElementNS(ns, 'text');
+        const right = cx < W - 125;
+        t.setAttribute('x', right ? cx + 12 : cx - 12); t.setAttribute('y', cy + 4); t.setAttribute('text-anchor', right ? 'start' : 'end'); t.setAttribute('class', 'svg-val');
+        t.textContent = p.short;
+        g.appendChild(t);
+        g.addEventListener('mousemove', e => showTip(e, `<b>${p.label}</b><br/>${xLbl}: ${xFmt(p.x)}<br/>${yLbl}: ${yFmt(p.y)}<br/>${p.extra}`));
+        g.addEventListener('mouseleave', hideTip);
+        svg.appendChild(g);
+      });
+      const w = document.createElement('div');
+      w.className = 'svg-wrap';
+      w.appendChild(svg);
+      card.appendChild(w);
+      return card;
+    }
+
+    const kpi = (label, val, sub, color) => `<div class="kpi"><div class="kpi-label">${label}</div><div class="kpi-val" style="color:${color || 'var(--text)'}">${val}</div><div class="kpi-sub">${sub}</div></div>`;
+
+    function renderLegend(keys) {
+      document.getElementById('legend').innerHTML = keys.map(k => `<span class="legend-item"><span class="swatch" style="background:${COLORS[k]}"></span><span>${LABELS[k]}</span></span>`).join('');
+    }
+
+    function renderWl() {
+      const el = document.getElementById('wl-bar');
+      if (state.app === 'compare') {
+        el.innerHTML = 'Largest workloads: <code>spotctl</code> 20k/40k and <code>cmdpal</code> 25k/500';
+        return;
+      }
+      const d = DATA[state.app];
+      let html = '<span>Workload:</span>' + d.workloads.map(w => `<button class="wl-btn" data-wl="${w.id}" aria-pressed="${state.workload === w.id}">${w.label}</button>`).join('');
+      if (state.app === 'cmdpal' && state.workload === 'large_ops') {
+        html += `<button class="wl-btn" data-quiet="1" aria-pressed="${state.quietDisk}">Quiet-disk Blood wall</button>`;
+      }
+      el.innerHTML = html;
+      el.querySelectorAll('[data-wl]').forEach(b => b.addEventListener('click', () => { state.workload = b.dataset.wl; render(); }));
+      const qb = el.querySelector('[data-quiet]');
+      if (qb) qb.addEventListener('click', () => { state.quietDisk = !state.quietDisk; render(); });
+    }
+
+    function renderApp(appKey) {
+      const d = DATA[appKey];
+      const wl = d.workloads.find(w => w.id === state.workload) || d.workloads[d.workloads.length - 1];
+      const bData = d.batch[wl.id];
+      const swl = d.serveWorkloads.includes(wl.id) ? wl.id : d.serveWorkloads[d.serveWorkloads.length - 1];
+      const sData = d.serve[swl];
+      const sName = swl === 'medium' ? (appKey === 'spotctl' ? 'Medium (2k tracks)' : 'Medium (2.5k cmds)') : (appKey === 'spotctl' ? 'Large (20k tracks)' : 'Large-Cat (25k cmds)');
+      const wallOf = (k, r) => (k === 'blood' && r.wallQuiet && state.quietDisk) ? r.wallQuiet : r.wall;
+
+      const bb = bData.blood, pb = bData.python, bs = sData.blood, ps = sData.python;
+      const bBin = d.binaries.find(b => b.key === 'blood');
+      const rBin = d.binaries.find(b => b.key === 'orig');
+      document.getElementById('kpis').innerHTML = [
+        kpi('Cold start (--version p50)', fmtMs(d.cold.blood.p50), `${(d.cold.python.p50 / d.cold.blood.p50).toFixed(1)}x faster than Python, ${d.cold.blood.minflt} minflt`, 'var(--c-blood)'),
+        kpi(`Total CPU (${wl.id})`, fmtMs(bb.cpu), `${(pb.cpu / bb.cpu).toFixed(1)}x less CPU than Python, ${bb.cpu1k.toFixed(1)} ms/1k ops`, 'var(--c-rustp)'),
+        kpi(`Warm serve p50 (${swl})`, fmtUs(bs.p50), `${(ps.p50 / bs.p50).toFixed(1)}x faster than Python, ${fmtKB(bs.rss)} RSS`, 'var(--c-blood)'),
+        kpi('Stripped ELF (libc only)', fmtBytes(bBin.stripped), `${((1 - bBin.stripped / rBin.stripped) * 100).toFixed(0)}% smaller than Rust (${fmtBytes(rBin.stripped)})`, 'var(--good)'),
+      ].join('');
+
+      const out = document.getElementById('content');
+      out.innerHTML = '';
+
+      const r1 = document.createElement('div'); r1.className = 'grid2';
+      r1.appendChild(barCard(
+        `End-to-end CPU vs wall time: ${wl.label}`,
+        `Persisted file: ${wl.stateSize}, sorted by total CPU`,
+        d.variants.map(k => {
+          const r = bData[k], w = wallOf(k, r);
+          return {
+            label: LABELS[k], color: COLORS[k], value: r.cpu, secondary: w,
+            tag: k === 'blood' && r.wallQuiet ? (state.quietDisk ? 'quiet-disk' : 'fsync stall') : (r.tag || ''),
+            tip: `<b>${LABELS[k]}</b><br/>CPU: ${fmtMs(r.cpu)} (user ${fmtMs(r.user)} / sys ${fmtMs(r.sys)})<br/>Wall p50: ${fmtMs(w)} (p95 ${fmtMs(r.wall95)})<br/>Throughput: ${r.ops.toLocaleString()} ops/s<br/>Avg/peak %CPU: ${r.avgCpu}% / ${r.peakCpu}%`,
+          };
+        }).sort((a, b) => a.value - b.value),
+        fmtMs,
+        { primaryLabel: 'CPU', secondaryLabel: 'Wall p50', inlineSec: true, note: appKey === 'cmdpal' && wl.id === 'large_ops' ? (state.quietDisk ? 'Blood wall shows the quiet-disk repeat (<code>3,081.5 ms</code>). Toggle off for the ABBA fsync-contended value (<code>27,464.3 ms</code>).' : 'Blood wall shows the ABBA fsync-contended run (<code>27,464.3 ms</code>). CPU remained lowest at <code>3,058.5 ms</code>.') : 'Lower thin bar is wall time, which includes Blood atomic <code>fsync</code> durability.' }
+      ));
+      r1.appendChild(scatterCard(
+        `Warm serve latency vs steady RSS: ${sName}`,
+        'Persistent stdin/stdout daemon, 15 ABBA samples, zero disk I/O',
+        d.variants.map(k => ({
+          key: k, label: LABELS[k], color: COLORS[k],
+          short: k === 'blood' ? 'Blood' : k === 'rust_parity' ? 'Rust-P' : k === 'orig' ? 'Rust' : k === 'csharp_orig' ? '.NET 10' : k === 'ts' ? 'Node TS' : 'Python',
+          x: sData[k].p50 / 1000, y: sData[k].rss / 1024,
+          extra: `${sData[k].ops.toLocaleString()} ops/s, VmHWM ${fmtKB(sData[k].hwm)}`,
+        })),
+        'Warm p50 (ms)', 'Steady VmRSS (MB)',
+        v => v >= 100 ? v.toFixed(0) + ' ms' : v.toFixed(1) + ' ms',
+        v => v.toFixed(0) + ' MB'
+      ));
+      out.appendChild(r1);
+
+      const r2 = document.createElement('div'); r2.className = 'grid2';
+      r2.appendChild(barCard(
+        'Cold startup (--version, 15 samples)',
+        'Fresh process start to exit 0',
+        d.variants.map(k => ({
+          label: LABELS[k], color: COLORS[k], value: d.cold[k].p50, tag: `${d.cold[k].minflt.toLocaleString()} minflt`,
+          tip: `<b>${LABELS[k]}</b><br/>p50: ${fmtMs(d.cold[k].p50)} / p95: ${fmtMs(d.cold[k].p95)} / p99: ${fmtMs(d.cold[k].p99)}<br/>RSS: ${fmtKB(d.cold[k].rss)}, minflt: ${d.cold[k].minflt.toLocaleString()}`,
+        })).sort((a, b) => a.value - b.value),
+        fmtMs
+      ));
+      r2.appendChild(barCard(
+        `Warm serve latency: ${sName}`,
+        '15 ABBA batches, zero disk I/O (p50 / p99)',
+        d.variants.map(k => ({
+          label: LABELS[k], color: COLORS[k], value: sData[k].p50, secondary: sData[k].p99, tag: `${sData[k].ops.toLocaleString()} ops/s`,
+          tip: `<b>${LABELS[k]}</b><br/>p50: ${fmtUs(sData[k].p50)} / p95: ${fmtUs(sData[k].p95)} / p99: ${fmtUs(sData[k].p99)}<br/>Steady RSS: ${fmtKB(sData[k].rss)} (VmHWM ${fmtKB(sData[k].hwm)})${sData[k].mem ? '<br/>Blood: ' + sData[k].mem : ''}`,
+        })).sort((a, b) => a.value - b.value),
+        fmtUs,
+        { primaryLabel: 'p50', secondaryLabel: 'p99', note: sData.blood.mem ? `Blood live heap counters: <code>${sData.blood.mem}</code>` : '' }
+      ));
+      out.appendChild(r2);
+
+      const r3 = document.createElement('div'); r3.className = 'grid2';
+      r3.appendChild(barCard(
+        `Memory: batch peak RSS (${wl.id}) vs serve RSS (${swl})`,
+        `Badge shows ${d.marginalLabel}`,
+        d.variants.map(k => ({
+          label: LABELS[k], color: COLORS[k], value: bData[k].rss, secondary: sData[k].rss, tag: `${d.marginal[k].toFixed(0)} ${d.marginalUnit}`,
+          tip: `<b>${LABELS[k]}</b><br/>Peak RSS: ${fmtKB(bData[k].rss)}<br/>Serve RSS: ${fmtKB(sData[k].rss)}<br/>${d.marginalLabel}: ${d.marginal[k].toFixed(1)} ${d.marginalUnit}`,
+        })).sort((a, b) => a.value - b.value),
+        fmtKB,
+        { primaryLabel: 'Peak', secondaryLabel: 'Serve', inlineSec: true }
+      ));
+      r3.appendChild(barCard(
+        'Artifact size (stripped or raw vs gzip -9)',
+        'Script and DLL bars exclude shared runtimes shown on badge',
+        d.binaries.map(b => ({
+          label: LABELS[b.key], color: COLORS[b.key], value: b.stripped || b.raw, secondary: b.gzip,
+          tag: b.runtimeBytes ? `+${fmtBytes(b.runtimeBytes)}` : (b.key === 'python' ? '+stdlib' : 'libc'),
+          tip: `<b>${LABELS[b.key]}</b><br/>Raw: ${fmtBytes(b.raw)}<br/>Stripped: ${b.stripped ? fmtBytes(b.stripped) : 'n/a'}<br/>gzip -9: ${fmtBytes(b.gzip)}<br/>Runtime: ${b.runtime}`,
+        })),
+        fmtBytes,
+        { primaryLabel: 'Raw/stripped', secondaryLabel: 'gzip -9', inlineSec: true }
+      ));
+      out.appendChild(r3);
+
+      const r4 = document.createElement('div'); r4.className = 'grid2';
+      r4.appendChild(barCard(
+        `Minor page faults: ${wl.label}`,
+        'majflt = 0 across all variants',
+        d.variants.map(k => ({ label: LABELS[k], color: COLORS[k], value: bData[k].minflt })).sort((a, b) => a.value - b.value),
+        v => v.toLocaleString()
+      ));
+      r4.appendChild(barCard(
+        '10x scaling ratio (Large / Medium)',
+        `Linear target = 10.0x. Core unit ${d.coreUnit.name}: Blood ${d.coreUnit.bloodUs} us vs Python ${d.coreUnit.pythonUs} us (${d.coreUnit.speedup}x)`,
+        d.scaling.map(s => ({ label: LABELS[s.key], color: COLORS[s.key], value: s.ratio, tag: s.label })),
+        v => v.toFixed(2) + 'x',
+        { maxVal: 12 }
+      ));
+      out.appendChild(r4);
+
+      const tc = document.createElement('div');
+      tc.className = 'card table-card';
+      tc.innerHTML = `
+        <div class="table-head"><h2>Exact values: ${wl.label} and ${sName}</h2><span class="card-sub">Gate: <code>${d.coreUnit.gate}</code>, fuzz: <code>${d.coreUnit.fuzz}</code></span></div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Variant</th><th>Cold p50</th><th>Wall p50</th><th>CPU total</th><th>CPU ms/1k</th><th>Serve p50</th><th>Serve ops/s</th><th>Peak RSS</th><th>Serve RSS</th><th>MinFlt</th></tr></thead>
+          <tbody>${d.variants.map(k => {
+            const c = d.cold[k], b = bData[k], s = sData[k];
+            return `<tr><td><span class="swatch" style="background:${COLORS[k]};margin-right:7px;vertical-align:middle"></span>${LABELS[k]}</td><td>${fmtMs(c.p50)}</td><td>${fmtMs(wallOf(k, b))}</td><td>${fmtMs(b.cpu)}</td><td>${b.cpu1k.toFixed(1)}</td><td>${fmtUs(s.p50)}</td><td>${s.ops.toLocaleString()}</td><td>${fmtKB(b.rss)}</td><td>${fmtKB(s.rss)}</td><td>${b.minflt.toLocaleString()}</td></tr>`;
+          }).join('')}</tbody>
+        </table></div>`;
+      out.appendChild(tc);
+    }
+
+    function renderCompare() {
+      document.getElementById('kpis').innerHTML = [
+        kpi('spotctl Blood vs Python', '173x', 'Warm serve (20k tracks), 32.7x core FFI unit', 'var(--c-blood)'),
+        kpi('cmdpal Blood vs Python', '38.5x', 'Warm serve (25k cmds), 44.2x less CPU on Large-Cat', 'var(--c-blood)'),
+        kpi('cmdpal Blood vs .NET 10', '1.24x', 'Warm serve faster, 45% lower steady RSS (61 vs 112 MB)', 'var(--good)'),
+        kpi('Blood vs Rust parity', '1.03x / 1.13x', 'Warm serve speedup (spotctl / cmdpal), 16-21% smaller ELF', 'var(--c-rustp)'),
+      ].join('');
+      const g = document.createElement('div'); g.className = 'grid2';
+      g.appendChild(barCard(
+        'Warm serve speedup vs Python 3.12 (large catalogs)',
+        'Throughput multiplier (higher is better)',
+        [
+          { label: 'Blood: spotctl (20k)',   color: COLORS.blood,       value: 540735.4 / 3125.0 },
+          { label: 'Rust: spotctl (20k)',    color: COLORS.orig,        value: 540735.4 / 3226.4 },
+          { label: 'Node TS: spotctl (20k)', color: COLORS.ts,          value: 540735.4 / 226079.1 },
+          { label: 'Blood: cmdpal (25k)',    color: COLORS.blood,       value: 360851.7 / 9362.6 },
+          { label: 'Rust-P: cmdpal (25k)',   color: COLORS.rust_parity, value: 360851.7 / 10608.8 },
+          { label: '.NET 10: cmdpal (25k)',  color: COLORS.csharp_orig, value: 360851.7 / 11585.7 },
+          { label: 'Node TS: cmdpal (25k)',  color: COLORS.ts,          value: 360851.7 / 30246.1 },
+        ],
+        v => v.toFixed(1) + 'x'
+      ));
+      g.appendChild(barCard(
+        'Standalone stripped ELF size (libc only)',
+        'Stripped ELF / gzip -9 (excludes .NET 75.6 MB and Node 124.9 MB)',
+        [
+          { label: 'cmdpal-blood',        color: COLORS.blood,       value: 371904, secondary: 188246 },
+          { label: 'spotctl-blood',       color: COLORS.blood,       value: 375976, secondary: 190888 },
+          { label: 'spotctl-orig',        color: COLORS.orig,        value: 449184, secondary: 249883 },
+          { label: 'spotctl-rust-parity', color: COLORS.rust_parity, value: 456424, secondary: 252855 },
+          { label: 'cmdpal-rust',         color: COLORS.orig,        value: 463312, secondary: 256781 },
+          { label: 'cmdpal-rust-parity',  color: COLORS.rust_parity, value: 468720, secondary: 259212 },
+        ],
+        fmtBytes, { primaryLabel: 'Stripped', secondaryLabel: 'gzip -9', inlineSec: true }
+      ));
+      g.appendChild(barCard(
+        'Large workload total CPU time',
+        'spotctl (20k/40k) and cmdpal (25k/500)',
+        [
+          { label: 'spotctl: Blood',     color: COLORS.blood,       value: 129.28 },
+          { label: 'spotctl: Rust',      color: COLORS.orig,        value: 150.86 },
+          { label: 'spotctl: Node TS',   color: COLORS.ts,          value: 1499.04 },
+          { label: 'spotctl: Python',    color: COLORS.python,      value: 2800.60 },
+          { label: 'cmdpal: Blood',      color: COLORS.blood,       value: 3833.02 },
+          { label: 'cmdpal: Rust',       color: COLORS.orig,        value: 4302.90 },
+          { label: 'cmdpal: .NET 10',    color: COLORS.csharp_orig, value: 5933.81 },
+          { label: 'cmdpal: Node TS',    color: COLORS.ts,          value: 14687.30 },
+          { label: 'cmdpal: Python',     color: COLORS.python,      value: 169446.77 },
+        ],
+        fmtMs
+      ));
+      g.appendChild(barCard(
+        'Warm serve steady VmRSS (large catalogs)',
+        'Lower is better',
+        [
+          { label: 'spotctl: Python (20k)',   color: COLORS.python,      value: 30096 },
+          { label: 'spotctl: Blood (20k)',    color: COLORS.blood,       value: 41680 },
+          { label: 'spotctl: Rust (20k)',     color: COLORS.orig,        value: 48704 },
+          { label: 'spotctl: Node TS (20k)',  color: COLORS.ts,          value: 97356 },
+          { label: 'cmdpal: Blood (25k)',     color: COLORS.blood,       value: 61112 },
+          { label: 'cmdpal: Rust (25k)',      color: COLORS.orig,        value: 81780 },
+          { label: 'cmdpal: Python (25k)',    color: COLORS.python,      value: 89864 },
+          { label: 'cmdpal: .NET 10 (25k)',   color: COLORS.csharp_orig, value: 111900 },
+          { label: 'cmdpal: Node TS (25k)',   color: COLORS.ts,          value: 117016 },
+        ],
+        fmtKB
+      ));
+      const out = document.getElementById('content');
+      out.innerHTML = '';
+      out.appendChild(g);
+    }
+
+    function render() {
+      document.querySelectorAll('[data-app]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.app === state.app)));
+      document.querySelectorAll('[data-scale]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scale === state.scale)));
+      renderLegend(state.app === 'compare' ? ['blood', 'orig', 'rust_parity', 'csharp_orig', 'ts', 'python'] : DATA[state.app].variants);
+      renderWl();
+      if (state.app === 'compare') renderCompare(); else renderApp(state.app);
+    }
+
+    document.querySelectorAll('[data-app]').forEach(b => b.addEventListener('click', () => {
+      state.app = b.dataset.app;
+      if (state.app === 'spotctl' && (state.workload === 'large_ops' || state.workload === 'large_cat')) state.workload = 'large';
+      if (state.app === 'cmdpal' && state.workload === 'large') state.workload = 'large_cat';
+      render();
+    }));
+    document.querySelectorAll('[data-scale]').forEach(b => b.addEventListener('click', () => { state.scale = b.dataset.scale; render(); }));
+    document.getElementById('theme-btn').addEventListener('click', e => {
+      const root = document.documentElement;
+      const next = root.getAttribute('data-theme') === 'blood-dark' ? 'blood-light' : 'blood-dark';
+      root.setAttribute('data-theme', next);
+      e.target.textContent = next === 'blood-dark' ? 'Light theme' : 'Dark theme';
+    });
+
+    render();
+  </script>
+</body>
+</html>

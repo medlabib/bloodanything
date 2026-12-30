@@ -1,22 +1,19 @@
 # Contributing to `blood-anything`
 
-Thank you for your interest in contributing to `blood-anything`.
+## Setup
 
-## Development Setup
+Put these tools on `PATH`:
 
-Ensure the following tools are available on `PATH`:
+- Rust (Edition 2024)
+- Blood compiler (`v0.0.26` tested; `~/.blood/bin/blood` or `BLOOD_BIN`)
+- Clang 16+ for native `cdylib` builds
+- LLD / `wasm-ld` for `wasm32-unknown-unknown` builds
+- Python 3.12+ with `pytest`
+- Node.js 22+ (with `--experimental-strip-types`)
+- Go 1.22+ for `examples/go-rate-limiter` and `cgo` bridges
+- `.NET 10` SDK for `examples/powertoys-cmdpal-fuzzy` and `examples/powertoys-cmdpal-cli`
 
-- **Rust** (Edition 2024 toolchain)
-- **Blood** compiler (`v0.0.26` tested; `/home/<user>/.blood/bin/blood` or `BLOOD_BIN`)
-- **Clang** 16+ (for native `cdylib` builds)
-- **LLD / `wasm-ld`** (for `wasm32-unknown-unknown` builds)
-- **Python 3.12+** with `pytest`
-- **Node.js 22+** (with `--experimental-strip-types`)
-- **Go 1.22+** (for `examples/go-rate-limiter` and `cgo` bridges)
-
-## Verification Checklist
-
-Run these checks before opening a pull request:
+## Checks before opening a PR
 
 ```sh
 cargo clippy --workspace --all-targets -- -D warnings
@@ -26,16 +23,20 @@ cargo build --bin blood-anything
 pytest -q tests/test_mcp_v2.py
 ```
 
-When modifying codegen, bridge templates, gate logic, or fuzzer runners, also re-verify the examples:
+If you edit codegen, bridge templates, gate checks, or fuzzer runners, re-run the gates on the examples too:
 
 ```sh
 BIN=./target/release/blood-anything
 $BIN gate examples/py-json-normalizer normalizer_py_normalize_record --release
 $BIN gate examples/ts-markdown-parser parser_ts_rendermarkdown --release
 $BIN gate examples/go-rate-limiter limiter_go_simulatebucket --verify --release
+$BIN gate examples/spotify-audio-rangeset rangeset_py_simulate_audio_stream --release
+$BIN gate examples/powertoys-cmdpal-fuzzy fuzzy_py_rank_commands --release
+$BIN gate examples/spotify-cli-app spot_core_py_run_spot_core --release
+$BIN gate examples/powertoys-cmdpal-cli cmdpal_core_py_score_cmdpal_batch --release
 ```
 
-And confirm legacy test suites remain green:
+And check the legacy test suites:
 
 ```sh
 (cd examples/py-json-normalizer && pytest -q)
@@ -43,9 +44,9 @@ And confirm legacy test suites remain green:
 (cd examples/go-rate-limiter && go test ./...)
 ```
 
-## Guidelines
+## Rules
 
-- Keep Blood compiler version assumptions isolated inside `crates/blood-syntax` and `crates/blood-codegen`.
-- Never bypass or weaken lockfile SHA-256 verification or AST anti-cheat rules in `crates/gate`.
-- Avoid committing compiled binaries (`.so`, `.dylib`, `.dll`, `.wasm`), `.ba_build_cache.sha256`, or `.blood-anything/tasks/`.
-- Update the matching doc in `docs/` when changing CLI flags, MCP tool schemas, or gate stages.
+- Keep Blood compiler version specifics inside `crates/blood-syntax` and `crates/blood-codegen`.
+- Do not weaken lockfile SHA-256 verification or AST anti-cheat rules in `crates/gate`.
+- Do not commit compiled binaries (`.so`, `.dylib`, `.dll`, `.wasm`, `spotctl-blood`, `cmdpal-blood`), `target/`, `bin/`, `obj/`, `workloads/`, `.ba_build_cache.sha256`, or `.blood-anything/tasks/`.
+- Update the matching file in `docs/` when you change CLI flags, MCP tool schemas, or gate stages.
