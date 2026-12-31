@@ -11,7 +11,7 @@ use blood_anything_bridge::compile_bridge;
 use blood_anything_codegen::export_prefix;
 use blood_anything_core::{
     BridgeTarget, CanonicalValue, DiffMismatch, GateFailure, GateReceipt, GateReport,
-    ManifestLock, RecordedCase, RecordedOutcome, UnitConfig, blood_pkg_dir, load_cases,
+    LockedUnit, ManifestLock, RecordedCase, RecordedOutcome, UnitConfig, blood_pkg_dir, load_cases,
     load_unit_config, read_to_string, sha256_file, unit_dir, write_atomic,
 };
 use blood_anything_syntax::parse_surface;
@@ -36,6 +36,8 @@ pub enum GateError {
     Bridge(#[from] blood_anything_bridge::BridgeError),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("gate evidence error: {0}")]
+    Evidence(String),
 }
 
 pub fn run_gate(
@@ -45,89 +47,40 @@ pub fn run_gate(
     verify_model: bool,
     release_build: bool,
 ) -> Result<GateReport, GateError> {
+    let mut lock = ManifestLock::load(project_root)?;
+    // Revoke the previous receipt before checking anything. A failed or interrupted
+    // verification must never leave an older approval available for lift.
+    if let Some(entry) = lock.units.get_mut(unit_slug)
+        && entry.gate_receipt.take().is_some()
+    {
+        lock.save(project_root)?;
+    }
     let unit = load_unit_config(project_root, unit_slug)?;
     let pkg_dir = blood_pkg_dir(project_root, unit_slug);
-    let mut lock = ManifestLock::load(project_root)?;
-    let mut failures = Vec::new();
+    let mut failures = validate_locked_inputs(project_root, unit_slug, &unit, &lock);
     let mut mismatches = Vec::new();
     let mut checks = BTreeMap::new();
     let mut say = Vec::new();
-
-    // ── Stage 1: Cryptographic Lockfile & Drift Verification ──────────────────────────────
-    let mut stage1_ok = true;
     let locked = lock.units.get(unit_slug).cloned();
-    if let Some(ref l) = locked {
-        let src_path = project_root.join(&unit.source_file);
-        if src_path.exists() {
-            let src_hash = sha256_file(&src_path)?;
-            if !l.source_sha256.is_empty() && src_hash != l.source_sha256 {
-                stage1_ok = false;
-                failures.push(GateFailure {
-                    code: "E_SOURCE_DRIFT".to_string(),
-                    stage: "lockfile".to_string(),
-                    message: format!(
-                        "legacy source `{}` changed since last `record`; re-record before gating",
-                        unit.source_file
-                    ),
-                    file: Some(unit.source_file.clone()),
-                    line: None,
-                });
-            }
-        }
-        let cases_path = unit_dir(project_root, unit_slug).join("cases.jsonl");
-        if cases_path.exists() && !l.cases_sha256.is_empty() {
-            let h = sha256_file(&cases_path)?;
-            if h != l.cases_sha256 {
-                stage1_ok = false;
-                failures.push(GateFailure {
-                    code: "E_FIXTURE_TAMPERED".to_string(),
-                    stage: "lockfile".to_string(),
-                    message: "cases.jsonl SHA-256 mismatch against .blood-anything/manifest.lock"
-                        .to_string(),
-                    file: Some(cases_path.display().to_string()),
-                    line: None,
-                });
-            }
-        }
-        let effects_path = unit_dir(project_root, unit_slug).join("effects.jsonl");
-        if effects_path.exists() && !l.effects_sha256.is_empty() {
-            let h = sha256_file(&effects_path)?;
-            if h != l.effects_sha256 {
-                stage1_ok = false;
-                failures.push(GateFailure {
-                    code: "E_FIXTURE_TAMPERED".to_string(),
-                    stage: "lockfile".to_string(),
-                    message: "effects.jsonl SHA-256 mismatch against .blood-anything/manifest.lock"
-                        .to_string(),
-                    file: Some(effects_path.display().to_string()),
-                    line: None,
-                });
-            }
-        }
-        for (fname, expected) in [
-            ("package.blood", l.package_blood_sha256.as_deref()),
-            ("ffi_shim.blood", l.ffi_shim_sha256.as_deref()),
-            ("port_tests.blood", l.port_tests_sha256.as_deref()),
-            ("port_spec_tests.blood", l.port_spec_tests_sha256.as_deref()),
-        ] {
-            if let Some(exp) = expected {
-                let p = pkg_dir.join(fname);
-                if !p.exists() || sha256_file(&p)? != exp {
-                    stage1_ok = false;
-                    failures.push(GateFailure {
-                        code: "E_HARNESS_TAMPERED".to_string(),
-                        stage: "lockfile".to_string(),
-                        message: format!(
-                            "locked file `blood/{unit_slug}/{fname}` was modified or deleted"
-                        ),
-                        file: Some(p.display().to_string()),
-                        line: None,
-                    });
-                }
-            }
-        }
-    }
+    let stage1_ok = failures.is_empty();
     checks.insert("lockfile_integrity".to_string(), stage1_ok);
+    if !stage1_ok {
+        return Ok(GateReport {
+            unit_slug: unit_slug.to_string(),
+            passed: false,
+            cases_matched: 0,
+            cases_total: locked.as_ref().map_or(0, |l| l.case_count),
+            test_count: 0,
+            verify_status: None,
+            verify_statechart: None,
+            wasm_raw_bytes: None,
+            wasm_gzip_bytes: None,
+            failures,
+            mismatches,
+            checks,
+            say: vec!["Lockfile integrity failed; compiler and replay were not run.".to_string()],
+        });
+    }
 
     // ── Stage 3 (run statically even if build fails): 5-Rule AST Anti-Cheat Scan ─────────
     let cases = load_cases(project_root, unit_slug)?;
@@ -234,22 +187,29 @@ pub fn run_gate(
         let cached_artifact = unit.bridge_artifact.as_deref().map(|rel| project_root.join(rel));
         let cache_stamp = pkg_dir.join(".ba_build_cache.sha256");
         let build_key = compute_build_cache_key(&pkg_dir, &unit, release_build, &toolchain.version);
-        let cache_hit = cached_artifact.as_ref().is_some_and(|p| p.exists())
-            && cache_stamp.exists()
-            && fs::read_to_string(&cache_stamp).ok().as_deref() == Some(build_key.as_str());
+        let cache_hit = cached_artifact.as_ref().is_some_and(|p| {
+            let stamp = cache_artifact_stamp(&build_key, p);
+            stamp.is_some() && fs::read_to_string(&cache_stamp).ok() == stamp
+        });
 
         let build_res = if cache_hit {
             Ok(cached_artifact.unwrap())
         } else {
             let res = compile_bridge(project_root, unit_slug, toolchain, release_build);
-            if res.is_ok() {
-                let _ = write_atomic(&cache_stamp, build_key.as_bytes());
+            if let Ok(ref artifact) = res
+                && let Some(stamp) = cache_artifact_stamp(&build_key, artifact)
+            {
+                let _ = write_atomic(&cache_stamp, stamp.as_bytes());
             }
             res
         };
 
         match build_res {
             Ok(artifact) => {
+                if cached_artifact_path_differs(project_root, &unit, &artifact) {
+                    failures.push(lock_failure("E_ARTIFACT_PATH", &artifact,
+                        "built artifact does not match unit.json; re-run bridge for this platform"));
+                }
                 if unit.target == BridgeTarget::Wasm {
                     if let Ok(bytes) = fs::read(&artifact) {
                         wasm_raw_bytes = Some(bytes.len() as u64);
@@ -398,15 +358,18 @@ pub fn run_gate(
 
     if passed && let Some(entry) = lock.units.get_mut(unit_slug) {
         entry.min_test_count = entry.min_test_count.max(test_count);
+        let evidence_sha256 = receipt_fingerprint(project_root, unit_slug, &unit, entry)
+            .map_err(GateError::Evidence)?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
         entry.gate_receipt = Some(GateReceipt {
             passed: true,
+            evidence_sha256: Some(evidence_sha256),
             blood_version: toolchain.version.clone(),
-            port_blood_sha256: sha256_file(&port_path).unwrap_or_default(),
-            source_sha256: sha256_file(&project_root.join(&unit.source_file)).unwrap_or_default(),
+            port_blood_sha256: sha256_file(&port_path)?,
+            source_sha256: sha256_file(&project_root.join(&unit.source_file))?,
             cases_matched,
             cases_total,
             test_count,
@@ -435,6 +398,152 @@ pub fn run_gate(
         checks,
         say,
     })
+}
+
+/// Read-only evidence check: no Blood compiler, subprocess or source modification.
+#[derive(Debug, serde::Serialize)]
+pub struct AuditReport {
+    pub unit_slug: String,
+    pub integrity_ok: bool,
+    pub receipt_current: bool,
+    pub receipt_status: String,
+    pub failures: Vec<GateFailure>,
+}
+
+pub fn audit_unit(project_root: &Path, unit_slug: &str) -> Result<AuditReport, GateError> {
+    let unit = load_unit_config(project_root, unit_slug)?;
+    let lock = ManifestLock::load(project_root)?;
+    let failures = validate_locked_inputs(project_root, unit_slug, &unit, &lock);
+    let integrity_ok = failures.is_empty();
+    let receipt = if integrity_ok {
+        check_receipt(project_root, unit_slug, &unit, &lock)
+    } else {
+        Err("locked evidence is incomplete or changed".to_string())
+    };
+    Ok(AuditReport {
+        unit_slug: unit_slug.to_string(),
+        integrity_ok,
+        receipt_current: receipt.is_ok(),
+        receipt_status: receipt.err().unwrap_or_else(|| "current".to_string()),
+        failures,
+    })
+}
+
+fn lock_failure(code: &str, path: &Path, message: &str) -> GateFailure {
+    GateFailure {
+        code: code.to_string(),
+        stage: "lockfile".to_string(),
+        message: format!("{}: {message}", path.display()),
+        file: Some(path.display().to_string()),
+        line: None,
+    }
+}
+
+fn check_locked_file(
+    failures: &mut Vec<GateFailure>, path: &Path, expected: Option<&str>, code: &str,
+) {
+    match expected.filter(|s| !s.is_empty()) {
+        None => failures.push(lock_failure(code, path, "missing SHA-256 lock; record and bridge again")),
+        Some(expected) => match sha256_file(path) {
+            Ok(actual) if actual == expected => {}
+            Ok(_) => failures.push(lock_failure(code, path, "SHA-256 mismatch against manifest.lock")),
+            Err(_) => failures.push(lock_failure(code, path, "locked file is missing or unreadable")),
+        },
+    }
+}
+
+/// Fail closed if any mandatory lock or its file is missing, even for empty effect traces.
+pub fn validate_locked_inputs(
+    project_root: &Path, unit_slug: &str, unit: &UnitConfig, lock: &ManifestLock,
+) -> Vec<GateFailure> {
+    let mut failures = Vec::new();
+    let manifest = blood_anything_core::manifest_lock_path(project_root);
+    if lock.schema_version != blood_anything_core::SCHEMA_VERSION {
+        failures.push(lock_failure("E_LOCK_SCHEMA", &manifest, "unsupported manifest schema"));
+    }
+    let Some(entry) = lock.units.get(unit_slug) else {
+        failures.push(lock_failure("E_LOCK_MISSING", &manifest, "unit has no locked evidence; run record and bridge"));
+        return failures;
+    };
+    let state = unit_dir(project_root, unit_slug);
+    let pkg = blood_pkg_dir(project_root, unit_slug);
+    if unit.slug != unit_slug {
+        failures.push(lock_failure("E_UNIT_MISMATCH", &state.join("unit.json"), "unit slug does not match requested unit"));
+    }
+    check_locked_file(&mut failures, &project_root.join(&unit.source_file),
+        Some(&entry.source_sha256), "E_SOURCE_DRIFT");
+    for (name, digest) in [("cases.jsonl", &entry.cases_sha256), ("effects.jsonl", &entry.effects_sha256)] {
+        check_locked_file(&mut failures, &state.join(name), Some(digest), "E_FIXTURE_TAMPERED");
+    }
+    for (name, digest) in [
+        ("package.blood", entry.package_blood_sha256.as_deref()),
+        ("ffi_shim.blood", entry.ffi_shim_sha256.as_deref()),
+        ("port_tests.blood", entry.port_tests_sha256.as_deref()),
+    ] {
+        check_locked_file(&mut failures, &pkg.join(name), digest, "E_HARNESS_TAMPERED");
+    }
+    let spec = pkg.join("port_spec_tests.blood");
+    if spec.exists() || entry.port_spec_tests_sha256.is_some() {
+        check_locked_file(&mut failures, &spec, entry.port_spec_tests_sha256.as_deref(), "E_HARNESS_TAMPERED");
+    }
+    match load_cases(project_root, unit_slug) {
+        Ok(cases) if !cases.is_empty() && cases.len() == entry.case_count => {
+            match blood_anything_core::load_effects(project_root, unit_slug) {
+                Ok(effects) if cases.iter().all(|c| c.effect_span.0 <= c.effect_span.1
+                    && c.effect_span.1 <= effects.len() as u64) => {}
+                _ => failures.push(lock_failure("E_FIXTURE_INVALID", &state.join("effects.jsonl"), "invalid effect trace or case effect span")),
+            }
+        }
+        _ => failures.push(lock_failure("E_CASE_COUNT", &state.join("cases.jsonl"), "expected a non-empty set matching the locked case count")),
+    }
+    failures
+}
+
+fn cached_artifact_path_differs(root: &Path, unit: &UnitConfig, actual: &Path) -> bool {
+    unit.bridge_artifact.as_ref().is_none_or(|rel| root.join(rel) != actual)
+}
+
+fn cache_artifact_stamp(build_key: &str, artifact: &Path) -> Option<String> {
+    Some(format!("{build_key}:{}", sha256_file(artifact).ok()?))
+}
+
+fn receipt_fingerprint(
+    root: &Path, slug: &str, unit: &UnitConfig, entry: &LockedUnit,
+) -> Result<String, String> {
+    let mut evidence = entry.clone();
+    evidence.gate_receipt = None;
+    let hashes = [
+        unit_dir(root, slug).join("unit.json"),
+        blood_pkg_dir(root, slug).join("port.blood"),
+        root.join(unit.wrapper_file.as_ref().ok_or("missing wrapper; run bridge")?),
+        root.join(unit.bridge_artifact.as_ref().ok_or("missing artifact; run bridge")?),
+    ].iter().map(|p| sha256_file(p).map_err(|e| e.to_string()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let bytes = serde_json::to_vec(&(evidence, hashes)).map_err(|e| e.to_string())?;
+    Ok(blood_anything_core::sha256_bytes(&bytes))
+}
+
+/// Shared by read-only audit and lift; a legacy receipt is not sufficient.
+pub fn check_receipt(
+    root: &Path, slug: &str, unit: &UnitConfig, lock: &ManifestLock,
+) -> Result<(), String> {
+    let failures = validate_locked_inputs(root, slug, unit, lock);
+    if let Some(f) = failures.first() {
+        return Err(f.message.clone());
+    }
+    let entry = lock.units.get(slug).ok_or("missing lock entry")?;
+    let receipt = entry.gate_receipt.as_ref().ok_or("no passing receipt; run gate")?;
+    if !receipt.passed || receipt.cases_total != entry.case_count
+        || receipt.cases_matched != entry.case_count || receipt.test_count < entry.min_test_count
+        || receipt.fallback_rate != 0.0 || receipt.shadow_mismatches != 0
+    {
+        return Err("receipt does not establish complete passing replay; run gate".to_string());
+    }
+    let expected = receipt.evidence_sha256.as_deref().ok_or("legacy receipt; run gate to bind current evidence")?;
+    if receipt_fingerprint(root, slug, unit, entry)? != expected {
+        return Err("gate evidence changed; re-run gate before lift".to_string());
+    }
+    Ok(())
 }
 
 /// Pure static AST anti-cheat checks usable directly in unit & selftests.
@@ -1109,6 +1218,134 @@ mod tests {
             effect_span: (0, 0),
         })
         .collect()
+    }
+
+    fn locked_fixture() -> (tempfile::TempDir, UnitConfig, ManifestLock) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let mut unit = sample_unit();
+        unit.wrapper_file = Some("blood/demo_run/wrapper.py".into());
+        unit.bridge_artifact = Some("blood/demo_run/example.so".into());
+        let pkg = blood_pkg_dir(root, &unit.slug);
+        for path in [
+            root.join(&unit.source_file),
+            pkg.join("package.blood"),
+            pkg.join("ffi_shim.blood"),
+            pkg.join("port_tests.blood"),
+            pkg.join("port.blood"),
+            root.join(unit.wrapper_file.as_ref().unwrap()),
+            root.join(unit.bridge_artifact.as_ref().unwrap()),
+        ] {
+            write_atomic(&path, b"test fixture").unwrap();
+        }
+        blood_anything_core::save_unit_config(root, &unit).unwrap();
+        let cases = sample_cases();
+        let cases_sha256 = blood_anything_core::save_cases(root, &unit.slug, &cases).unwrap();
+        let effects_sha256 = blood_anything_core::save_effects(root, &unit.slug, &[]).unwrap();
+        let mut entry = LockedUnit {
+            source_sha256: sha256_file(&root.join(&unit.source_file)).unwrap(),
+            cases_sha256,
+            case_count: cases.len(),
+            effects_sha256,
+            package_blood_sha256: Some(sha256_file(&pkg.join("package.blood")).unwrap()),
+            ffi_shim_sha256: Some(sha256_file(&pkg.join("ffi_shim.blood")).unwrap()),
+            port_tests_sha256: Some(sha256_file(&pkg.join("port_tests.blood")).unwrap()),
+            port_spec_tests_sha256: None,
+            float_tolerance: None,
+            min_test_count: cases.len(),
+            gate_receipt: None,
+        };
+        entry.gate_receipt = Some(GateReceipt {
+            passed: true,
+            evidence_sha256: Some(receipt_fingerprint(root, &unit.slug, &unit, &entry).unwrap()),
+            blood_version: "0.0.26".into(),
+            port_blood_sha256: sha256_file(&pkg.join("port.blood")).unwrap(),
+            source_sha256: entry.source_sha256.clone(),
+            cases_matched: cases.len(),
+            cases_total: cases.len(),
+            test_count: cases.len(),
+            verify_status: None,
+            verify_statechart: None,
+            shadow_mismatches: 0,
+            fallback_rate: 0.0,
+            timestamp_unix: 0,
+            say: vec![],
+        });
+        let mut lock = ManifestLock::default();
+        lock.units.insert(unit.slug.clone(), entry);
+        lock.save(root).unwrap();
+        (temp, unit, lock)
+    }
+
+    #[test]
+    fn audit_accepts_intact_evidence_but_rejects_old_or_changed_receipt() {
+        let (temp, unit, mut lock) = locked_fixture();
+        let root = temp.path();
+        let report = audit_unit(root, &unit.slug).unwrap();
+        assert!(report.integrity_ok && report.receipt_current);
+        let wrapper = root.join(unit.wrapper_file.as_ref().unwrap());
+        write_atomic(&wrapper, b"modified wrapper").unwrap();
+        let report = audit_unit(root, &unit.slug).unwrap();
+        assert!(report.integrity_ok && !report.receipt_current);
+        write_atomic(&wrapper, b"test fixture").unwrap();
+        let artifact = root.join(unit.bridge_artifact.as_ref().unwrap());
+        write_atomic(&artifact, b"changed artifact").unwrap();
+        assert!(!audit_unit(root, &unit.slug).unwrap().receipt_current);
+        write_atomic(&artifact, b"test fixture").unwrap();
+        lock.units.get_mut(&unit.slug).unwrap().gate_receipt.as_mut().unwrap().evidence_sha256 = None;
+        lock.save(root).unwrap();
+        assert!(!audit_unit(root, &unit.slug).unwrap().receipt_current);
+    }
+
+    #[test]
+    fn missing_locked_files_and_unrecorded_units_fail_closed() {
+        for path in ["demo.py", ".blood-anything/units/demo_run/cases.jsonl",
+            ".blood-anything/units/demo_run/effects.jsonl", "blood/demo_run/ffi_shim.blood"] {
+            let (temp, unit, _) = locked_fixture();
+            fs::remove_file(temp.path().join(path)).unwrap();
+            let report = audit_unit(temp.path(), &unit.slug).unwrap();
+            assert!(!report.integrity_ok && !report.receipt_current, "{path}");
+        }
+        let (temp, unit, _) = locked_fixture();
+        ManifestLock::default().save(temp.path()).unwrap();
+        let report = audit_unit(temp.path(), &unit.slug).unwrap();
+        assert!(report.failures.iter().any(|f| f.code == "E_LOCK_MISSING"));
+    }
+
+    #[test]
+    fn empty_or_miscounted_fixtures_cannot_pass_integrity() {
+        let (temp, unit, mut lock) = locked_fixture();
+        let entry = lock.units.get_mut(&unit.slug).unwrap();
+        entry.cases_sha256 = blood_anything_core::save_cases(temp.path(), &unit.slug, &[]).unwrap();
+        entry.case_count = 0;
+        lock.save(temp.path()).unwrap();
+        let report = audit_unit(temp.path(), &unit.slug).unwrap();
+        assert!(report.failures.iter().any(|f| f.code == "E_CASE_COUNT"));
+    }
+
+    #[test]
+    fn failed_gate_revokes_receipt_before_compiler_runs() {
+        let (temp, unit, _) = locked_fixture();
+        let root = temp.path();
+        fs::remove_file(root.join(&unit.source_file)).unwrap();
+        let toolchain = BloodToolchain {
+            blood_bin: root.join("nonexistent"),
+            version: "0.0.26".into(),
+            raw_version: "0.0.26".into(),
+        };
+        let report = run_gate(root, &unit.slug, &toolchain, false, false).unwrap();
+        assert!(!report.passed);
+        assert!(report.failures.iter().any(|f| f.code == "E_SOURCE_DRIFT"));
+        assert!(ManifestLock::load(root).unwrap().units[&unit.slug].gate_receipt.is_none());
+    }
+
+    #[test]
+    fn cache_stamp_changes_when_binary_changes() {
+        let (temp, unit, _) = locked_fixture();
+        let artifact = temp.path().join(unit.bridge_artifact.unwrap());
+        let initial = cache_artifact_stamp("key", &artifact).unwrap();
+        write_atomic(&artifact, b"changed artifact").unwrap();
+        assert_ne!(cache_artifact_stamp("key", &artifact).unwrap(), initial);
     }
 
     #[test]

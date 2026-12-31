@@ -24,7 +24,7 @@ use blood_anything_core::{
     write_atomic,
 };
 use blood_anything_fuzzer::{run_bench, run_fuzz, run_lift};
-use blood_anything_gate::run_gate;
+use blood_anything_gate::{audit_unit, run_gate};
 use blood_anything_recorder::{RecordOptions, record_unit};
 use blood_anything_toolchain::{BloodToolchain, missing_toolchain_matrix};
 use serde::{Deserialize, Serialize};
@@ -605,6 +605,20 @@ impl McpServerState {
                     None,
                 ))
             }
+            "audit" => {
+                let slug = req_str(args, "unit_slug")?;
+                let report = audit_unit(&root, slug).map_err(|e| e.to_string())?;
+                Ok((
+                    json!({
+                        "resultType": "complete",
+                        "content": [{"type": "text", "text": format!(
+                            "Audit `{slug}`: evidence={}, receipt={}", report.integrity_ok, report.receipt_status
+                        )}],
+                        "structuredContent": report
+                    }),
+                    None,
+                ))
+            }
             "gate" => {
                 let slug = req_str(args, "unit_slug")?;
                 let verify = args.get("verify").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -955,6 +969,20 @@ fn tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "audit",
+            "description": "Read-only check of locked evidence and GateReceipt freshness. No Blood compiler required.",
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
+            "inputSchema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                    "project_root": { "type": "string" },
+                    "unit_slug": { "type": "string" }
+                },
+                "required": ["project_root", "unit_slug"]
+            }
+        }),
+        json!({
             "name": "gate",
             "description": "Run 5-stage deterministic parity, anti-cheat, compiler, and verify.spec gate.",
             "inputSchema": {
@@ -1270,6 +1298,6 @@ mod tests {
             .handle_rpc(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .await
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 9);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 10);
     }
 }

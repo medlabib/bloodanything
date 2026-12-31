@@ -6,7 +6,7 @@ use blood_anything_core::{
     ShrunkCounterexample, SourceLang, UnitConfig, blood_pkg_dir, load_cases, load_effects,
     load_unit_config, sha256_file, unit_dir, write_atomic,
 };
-use blood_anything_gate::{NativeBridge, build_effect_seed_json, outcomes_match};
+use blood_anything_gate::{NativeBridge, build_effect_seed_json, check_receipt, outcomes_match};
 use blood_anything_recorder::append_shrunk_case;
 use blood_anything_toolchain::BloodToolchain;
 use flate2::Compression;
@@ -521,6 +521,7 @@ pub fn run_lift(
 ) -> Result<serde_json::Value, FuzzerError> {
     let unit = load_unit_config(project_root, unit_slug)?;
     let lock = ManifestLock::load(project_root)?;
+    check_receipt(project_root, unit_slug, &unit, &lock).map_err(FuzzerError::Failed)?;
     let locked = lock
         .units
         .get(unit_slug)
@@ -672,10 +673,20 @@ import {{ {} }} from \"./{wrapper_rel}\";\n",
     if let Some(cmd) = verify_cmd
         && !cmd.is_empty()
     {
-        let out = Command::new(&cmd[0])
+        let out = match Command::new(&cmd[0])
             .args(&cmd[1..])
             .current_dir(project_root)
-            .output()?;
+            .output()
+        {
+            Ok(out) => out,
+            Err(err) => {
+                write_atomic(&src_path, backup.as_bytes())?;
+                return Err(FuzzerError::Failed(format!(
+                    "could not run lift verification command; rolled back {}: {err}",
+                    unit.source_file,
+                )));
+            }
+        };
         if !out.status.success() {
             // Atomic rollback on test failure!
             write_atomic(&src_path, backup.as_bytes())?;

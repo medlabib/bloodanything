@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/medlabib/bloodanything/actions/workflows/host-ci.yml"><img src="https://github.com/medlabib/bloodanything/actions/workflows/host-ci.yml/badge.svg" alt="Host harness CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-dc2626.svg" alt="License: MIT" /></a>
   <img src="https://img.shields.io/badge/rust-edition%202024-b7410e.svg" alt="Rust Edition 2024" />
   <img src="https://img.shields.io/badge/blood-v0.0.26%20%7C%20v0.0.28-991b1b.svg" alt="Blood v0.0.26 | v0.0.28" />
@@ -40,6 +41,7 @@
 - Native C ABI bridge (`cdylib`) for Python (`ctypes` with `_FN_CACHE` and a thread-local output buffer) and Go (`cgo`). Both call `blood_thread_enter()` and check `blood_last_trap_code()`.
 - Micro-Wasm bridge (`wasm32-unknown-unknown --emit cdylib`) for TypeScript and JavaScript with zero imports, a reused scratch arena, and both `callBloodSync` and `callBlood` exports.
 - Generated `provide {}` effect harnesses. Recorded filesystem, clock, random, and env calls replay deterministically under `MemFs` and `Clock.Fixed`. Native production calls bind live `std.sys.SystemFs`, `Clock.Live`, `Random.Live`, and `SystemEnv`.
+- Read-only `audit` in CLI and MCP: checks recorded evidence and receipt freshness without a Blood installation.
 - Five-stage `gate`: SHA-256 lockfile checks (including `port_spec_tests.blood`), `blood --json check` and `blood test`, token-based anti-cheat scans, 100% replay equality, and optional `verify.spec` model checking.
 - Stateless MCP 2.0 (`2026-07-28`) server with `server/discover`, on-disk tasks (`io.modelcontextprotocol/tasks`), the `ui://blood-anything/cockpit` UI, and `io.modelcontextprotocol/skills` backed by live `blood guide` output and SHA-256 manifests.
 - Lossless canonical JSON encoding that preserves IEEE-754 float bits (`-0.0 != +0.0`), `$bigint`, `$bytes`, `$float`, and `$undefined` across Python, Node, Rust, and Blood.
@@ -107,7 +109,8 @@ $BIN record examples/py-json-normalizer normalizer_py_normalize_record --from-te
 # 4. Scaffold the Blood package, locked ABI shim, and host wrapper
 $BIN bridge examples/py-json-normalizer normalizer_py_normalize_record
 
-# 5. Implement port.blood, then run the 5-stage gate
+# 5. Inspect the locked evidence, implement port.blood, then run the 5-stage gate
+$BIN audit examples/py-json-normalizer normalizer_py_normalize_record
 $BIN gate examples/py-json-normalizer normalizer_py_normalize_record --release
 
 # 6. Fuzz legacy vs Blood with ShortLex shrinking and std.Tape bt1_ tokens
@@ -119,6 +122,8 @@ $BIN bench examples/py-json-normalizer normalizer_py_normalize_record --iters 10
 # 8. Dry-run or swap out legacy callers (rolls back if the verify command fails)
 $BIN lift examples/py-json-normalizer normalizer_py_normalize_record --dry-run
 ```
+
+An audit checks evidence integrity, not behavioral equivalence. A passing gate is still required before lift; receipts from earlier versions must be regenerated with the updated gate.
 
 Every flag is listed in [`docs/cli-reference.md`](docs/cli-reference.md).
 
@@ -190,7 +195,7 @@ Run the stateless MCP `2026-07-28` server over stdio or HTTP:
 ./target/release/blood-anything mcp --http 127.0.0.1:8787
 ```
 
-It exposes `doctor`, `analyze`, `record`, `bridge`, `gate`, `fuzz`, `bench`, `lift`, and `cockpit`, plus `io.modelcontextprotocol/tasks`, `ui://blood-anything/cockpit`, and `io.modelcontextprotocol/skills` with live `blood guide` cards and SHA-256 manifests. See [`docs/mcp-and-skills.md`](docs/mcp-and-skills.md).
+It exposes `doctor`, `analyze`, `record`, `bridge`, `audit`, `gate`, `fuzz`, `bench`, `lift`, and `cockpit`, plus `io.modelcontextprotocol/tasks`, `ui://blood-anything/cockpit`, and `io.modelcontextprotocol/skills` with live `blood guide` cards and SHA-256 manifests. See [`docs/mcp-and-skills.md`](docs/mcp-and-skills.md).
 
 ## Documentation
 

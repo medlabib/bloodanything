@@ -15,6 +15,8 @@ Put these tools on `PATH`:
 
 ## Checks before opening a PR
 
+Host CI runs the locked Rust workspace tests and an offline CLI/MCP audit test without requiring Blood. Full behavioral verification still needs the supported Blood compiler and language runtimes. The integration tests resolve the repository relative to their own location; set `BLOOD_ANYTHING_BIN` to test a different executable.
+
 ```sh
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace

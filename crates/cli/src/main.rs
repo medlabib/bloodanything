@@ -6,7 +6,7 @@ use blood_anything_core::{
     save_unit_config, state_dir, write_atomic,
 };
 use blood_anything_fuzzer::{run_bench, run_fuzz, run_lift};
-use blood_anything_gate::run_gate;
+use blood_anything_gate::{audit_unit, run_gate};
 use blood_anything_mcp::{McpServerState, run_http, run_stdio};
 use blood_anything_recorder::{RecordOptions, record_unit};
 use blood_anything_toolchain::{BloodToolchain, missing_toolchain_matrix};
@@ -110,6 +110,13 @@ enum Commands {
         verify: bool,
         #[arg(long)]
         refresh_tests: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Read-only evidence and GateReceipt freshness check (no Blood compiler needed)
+    Audit {
+        project_root: PathBuf,
+        unit: String,
         #[arg(long)]
         json: bool,
     },
@@ -323,6 +330,22 @@ async fn main() -> Result<()> {
                     res.port_file,
                     res.wrapper_file
                 );
+            }
+        }
+        Commands::Audit { project_root, unit, json } => {
+            let report = audit_unit(&project_root, &unit)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!("Audit `{}`: evidence={}, receipt={}", report.unit_slug,
+                    if report.integrity_ok { "intact" } else { "invalid" },
+                    report.receipt_status);
+                for failure in &report.failures {
+                    println!("  [{}] {}", failure.code, failure.message);
+                }
+            }
+            if !report.integrity_ok {
+                std::process::exit(1);
             }
         }
         Commands::Gate {

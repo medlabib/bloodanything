@@ -89,7 +89,7 @@
             "name": "Does blood-anything include an MCP server for coding agents?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. It ships a stateless MCP 2.0 (2026-07-28) server over stdio and HTTP exposing doctor, analyze, record, bridge, gate, fuzz, bench, lift, and cockpit tools, on-disk tasks, the Cockpit UI resource, and dynamic skills backed by live blood guide output."
+              "text": "Yes. It ships a stateless MCP 2.0 (2026-07-28) server over stdio and HTTP exposing doctor, analyze, record, bridge, audit, gate, fuzz, bench, lift, and cockpit tools, on-disk tasks, the Cockpit UI resource, and dynamic skills backed by live blood guide output."
             }
           },
           {
@@ -570,6 +570,7 @@
           <li><strong>analyze</strong><span>Tree-sitter static ranker and thread-local PEP 669 profiler.</span></li>
           <li><strong>record</strong><span>Canonical inputs, return/throw outcomes, and effect traces.</span></li>
           <li><strong>bridge</strong><span>Blood package, SHA-256-locked C ABI or Wasm shim, and host wrapper.</span></li>
+          <li><strong>audit</strong><span>Read-only fixture integrity and receipt freshness check.</span></li>
           <li><strong>gate</strong><span>5-stage verifier: digests, check/test, anti-cheat scan, replay, <code>verify.spec</code>.</span></li>
           <li><strong>fuzz / bench</strong><span>Persistent-daemon fuzzing, ShortLex shrinking, and ABBA linearity checks.</span></li>
           <li><strong>lift</strong><span>Atomic swap of legacy callers with automatic rollback on test failure.</span></li>
@@ -611,6 +612,7 @@ $BIN doctor
 $BIN analyze examples/py-json-normalizer
 $BIN record examples/py-json-normalizer normalizer_py_normalize_record --from-tests -- pytest -q
 $BIN bridge examples/py-json-normalizer normalizer_py_normalize_record
+$BIN audit examples/py-json-normalizer normalizer_py_normalize_record
 $BIN gate examples/py-json-normalizer normalizer_py_normalize_record --release
 $BIN fuzz examples/py-json-normalizer normalizer_py_normalize_record --iterations 100 --shrink
 $BIN bench examples/py-json-normalizer normalizer_py_normalize_record --iters 100 --samples 10
@@ -743,7 +745,7 @@ $BIN lift examples/py-json-normalizer normalizer_py_normalize_record --dry-run</
           </details>
           <details name="faq">
             <summary>Does blood-anything include an MCP server for coding agents?</summary>
-            <p>Yes: <code>blood-anything mcp --stdio</code> or <code>--http 127.0.0.1:8787</code> exposes the stateless MCP <code>2026-07-28</code> server with <code>doctor</code>, <code>analyze</code>, <code>record</code>, <code>bridge</code>, <code>gate</code>, <code>fuzz</code>, <code>bench</code>, <code>lift</code>, <code>cockpit</code>, on-disk tasks, the Cockpit UI, and live <code>blood guide</code> skills.</p>
+            <p>Yes: <code>blood-anything mcp --stdio</code> or <code>--http 127.0.0.1:8787</code> exposes the stateless MCP <code>2026-07-28</code> server with <code>doctor</code>, <code>analyze</code>, <code>record</code>, <code>bridge</code>, <code>audit</code>, <code>gate</code>, <code>fuzz</code>, <code>bench</code>, <code>lift</code>, <code>cockpit</code>, on-disk tasks, the Cockpit UI, and live <code>blood guide</code> skills.</p>
           </details>
           <details name="faq">
             <summary>Is blood-anything written in Blood or Rust?</summary>

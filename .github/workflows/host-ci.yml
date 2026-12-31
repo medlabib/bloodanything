@@ -1,0 +1,28 @@
+name: Host harness CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  host-harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Test Rust workspace
+        run: cargo test --workspace --locked
+      - name: Build CLI
+        run: cargo build --bin blood-anything --locked
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test runner
+        run: python -m pip install pytest
+      - name: Test offline audit through CLI and MCP
+        run: python -m pytest -q tests/test_mcp_v2.py -k offline_audit
