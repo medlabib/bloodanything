@@ -103,6 +103,26 @@ an arbitrary entire codebase. MCP's `auto_port_project` accepts
 
 See the [mixed-language example](../examples/autoport-mixed/).
 
+## Agent-facing capability and coverage reports
+
+Every project preview exposes a structured `capabilities` contract with each
+frontend's identifier, accepted extensions and signatures, runtime target,
+proof bounds, modeled language features, limitations and supported modes.
+Agents should consume this contract rather than guess whether a port can
+be generated. A profile is a necessary condition, not a guarantee of
+eligibility for a particular function.
+
+The `coverage` section counts recognized source files by extension-based
+language and reports manual-only extensions (including Go, Rust, C, C++,
+C#, JSX/TSX and CommonJS). These are not parsed or executed by the automatic
+frontend and have advisory manual next actions. The 500-file inventory budget
+includes these files; the walk also has a 2,000-directory cap. Candidate rows,
+manual-only examples and the function inventory are bounded, with omission
+and truncation indicators. Refused units and unsupported files are visible;
+status `applied` describes selected supported units, never full arbitrary
+codebase coverage. The planner advertises all three profiles, the file
+transaction tool and project recovery.
+
 ## Project recovery
 
 ```sh

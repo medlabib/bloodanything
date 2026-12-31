@@ -404,6 +404,9 @@ def test_offline_autoport_project_preview(tmp_path):
         "params":{"name":"auto_port_project","arguments":{"project_root":str(tmp_path)}}}])[0]["result"]["structuredContent"]
     assert result["status"] == "preview"
     assert result["counts"] == {"eligible":1,"refused":1,"existing_state":0}
+    assert {profile["id"] for profile in result["capabilities"]["profiles"]} == {"python-int32-v1","typescript-int32-v1","javascript-int32-v1"}
+    assert result["coverage"]["partial_frontend_coverage"] is True
+    assert result["coverage"]["complete_automatic_port_claim"] is False
     assert list(tmp_path.iterdir()) == [source]
 
 def test_offline_autoport_file_preview(tmp_path):

@@ -118,7 +118,10 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
     Ok(json!({"project_root":root.display().to_string(),"analysis_available":analysis.is_some(),"unit_count":total,
         "status_counts":counts,"units":rows,"next_tool":if total==0 {"analyze"} else {"inspect_units"},
         "automatic_porting":{"project_preview_tool":"auto_port_project","single_unit_tool":"auto_port",
-            "profile":"python-int32-v1","default_mode":"preview","automatic_apply_requires_verify_cmd":true},
+            "profile":"python-int32-v1","profiles":["python-int32-v1","typescript-int32-v1","javascript-int32-v1"],
+            "file_transaction_tool":"auto_port_file","project_recovery_tool":"auto_port_recover",
+            "default_mode":"preview","automatic_apply_requires_verify_cmd":true,"atomicity":"per_file",
+            "capabilities_available_from":"auto_port_project"},
         "notes":["Dependency matches are advisory, not a proven call graph.","A current gate receipt is not a field-traffic measurement."]}))
 }
 

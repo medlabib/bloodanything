@@ -2,6 +2,10 @@
 
 ## Unreleased — deterministic automatic porting
 
+- P19: Publish machine-readable automatic-port capability contracts, bounded
+  language coverage and manual-only inventories, plus up-to-date CLI/MCP
+  planner guidance; distinguish selected unit success from project coverage.
+
 - P18: Discover and recover managed automatic migration backups project-wide,
   with read-only preview, original/source/identity hash validation, conflict
   preflight, manual-lift exclusion and existing exact-byte rollback reuse.

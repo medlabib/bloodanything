@@ -40,7 +40,7 @@
 
 The deterministic Python, typed TypeScript and ESM JavaScript frontends can automatically preview, generate, record,
 verify and fuzz eligible pure integer-input functions with integer or boolean results, with opt-in guarded cut-over.
-It does not translate unsupported constructs or claim arbitrary language coverage.
+It does not translate unsupported constructs or claim arbitrary language coverage. Project previews expose supported profiles, limits, unsupported languages and manual next actions for agents.
 
 ```sh
 blood-anything auto-port-project .

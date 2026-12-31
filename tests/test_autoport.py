@@ -651,5 +651,39 @@ class ProjectRecoveryTests(unittest.TestCase):
         self.assertEqual([r["status"] for r in rows], ["manual","conflict"])
 
 
+class CapabilityInventoryTests(unittest.TestCase):
+    def test_contract_lists_profiles_and_non_equivalence(self):
+        manifest = autoport.autoport_capabilities()
+        self.assertEqual({p["id"] for p in manifest["profiles"]}, {autoport.PROFILE, autoport.TS_PROFILE, autoport.JS_PROFILE})
+        self.assertTrue(all(not p["automatic_equivalence_proven"] for p in manifest["profiles"]))
+        self.assertEqual(manifest["modes"]["apply"]["atomicity"], "per_file")
+        self.assertTrue(manifest["modes"]["apply"]["requires_verify_cmd"])
+        self.assertFalse(manifest["modes"]["preview"]["executes_legacy"])
+
+    def test_manual_language_files_are_visible_but_never_parsed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "core.py").write_text("def add(x: int) -> int:\n    return x + 1\n", encoding="utf-8")
+            (root / "native.rs").write_text("invalid rust: not executed", encoding="utf-8")
+            (root / "server.go").write_text("invalid go: not executed", encoding="utf-8")
+            (root / "view.tsx").write_text("invalid tsx: not executed", encoding="utf-8")
+            report = autoport.project_candidates(root)
+            self.assertEqual(report["files_scanned"], 1)
+            self.assertEqual(report["coverage"]["source_files_seen"], 4)
+            self.assertEqual(report["coverage"]["manual_only_files"], 3)
+            self.assertEqual({r["language"] for r in report["coverage"]["manual_only_examples"]}, {"rust","go","typescript"})
+            self.assertEqual([r["symbol"] for r in report["candidates"]], ["add"])
+            self.assertFalse((root / ".blood-anything").exists())
+
+    def test_inventory_budget_includes_unsupported_source_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for i in range(3):
+                (root / f"code{i}.rs").write_text("unparsed", encoding="utf-8")
+            report = autoport.project_candidates(root,file_limit=2)
+            self.assertTrue(report["truncated"])
+            self.assertEqual(report["coverage"]["source_files_seen"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

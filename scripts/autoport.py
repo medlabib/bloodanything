@@ -1079,24 +1079,91 @@ SKIP_DIRS = {".git", ".blood-anything", "blood", "target", "build", "dist",
              "__pycache__", ".venv", "venv", "node_modules", ".pytest_cache", "tests", "test"}
 
 
+AUTO_EXTENSIONS = {".py":"python", ".ts":"typescript", ".mts":"typescript", ".js":"javascript", ".mjs":"javascript"}
+MANUAL_EXTENSIONS = {".tsx":"typescript", ".cts":"typescript", ".jsx":"javascript", ".cjs":"javascript",
+                     ".go":"go", ".rs":"rust", ".c":"c", ".h":"c", ".cpp":"cpp", ".cc":"cpp", ".cxx":"cpp",
+                     ".hpp":"cpp", ".cs":"csharp"}
+
+
+def autoport_capabilities():
+    """Machine-readable contract, not an assertion that any candidate is eligible."""
+    shared = {
+        "parameters": {"min": 1, "max": MAX_PARAMS, "domain": {"min": MIN_INPUT, "max": MAX_INPUT}},
+        "result_kinds": ["integer", "boolean"], "proof_halo": {"min": PROOF_MIN, "max": PROOF_MAX},
+        "source_bytes_max": MAX_SOURCE, "proof_kind": "static numeric range and modeled semantics",
+        "automatic_equivalence_proven": False, "outside_domain": "legacy fallback after guarded apply",
+    }
+    script_features = ["exact integer literals", "safe-integer + - *", "strict integer comparisons",
+                       "explicit boolean logic", "const locals", "braced if/else", "return"]
+    return {
+        "profiles": [
+            {"id":PROFILE,"language":"python","extensions":[".py"],"target":"native","runtime":"Python 3.10+",
+             "signature":"explicit int parameters; int or bool result",
+             "features":["integer + - *","proven nonnegative floor division","integer comparisons","boolean logic",
+                         "branches and conditional returns","local scalar rebinding","fixed lists/tuples and indexing",
+                         "bounded for loops","pure local helper inlining"],
+             "limits":{"static_items":MAX_STATIC_ITEMS,"lowered_statements":MAX_LOWERED_STATEMENTS},
+             **shared},
+            {"id":TS_PROFILE,"language":"typescript","extensions":[".ts",".mts"],"target":"wasm","runtime":"Node ESM 22+",
+             "signature":"typed number parameters; number or boolean result","features":script_features,
+             "numeric_constraints":{"safe_integer_min":-JS_MAX_SAFE,"safe_integer_max":JS_MAX_SAFE,"negative_zero":"excluded"},
+             **shared},
+            {"id":JS_PROFILE,"language":"javascript","extensions":[".js",".mjs"],"target":"wasm","runtime":"Node ESM 22+",
+             "signature":"untyped positional parameters; statically consistent result",
+             "features":script_features,"numeric_constraints":{"safe_integer_min":-JS_MAX_SAFE,"safe_integer_max":JS_MAX_SAFE,
+                 "negative_zero":"excluded"},"js_module_boundary":"explicit in-project package.json type module for .js",**shared},
+        ],
+        "modes":{"preview":{"source_writes":False,"executes_legacy":False},
+                 "verify":{"source_writes":False,"executes_legacy":True},
+                 "apply":{"source_writes":True,"requires_verify_cmd":True,"fuzz_iterations_min":100,
+                          "atomicity":"per_file"},
+                 "recover":{"source_writes":"only explicit apply","conflict_policy":"block managed recovery"}},
+        "unsupported_common":["arbitrary floating point","I/O and effects","unbounded loops","dynamic dispatch",
+                              "unsupported language/front-end constructs"],
+        "note":"Finite differential evidence and range proofs are not proof of arbitrary-program equivalence.",
+    }
+
+
 def project_candidates(root, file_limit=500, unit_limit=1000):
     scanned = 0
     considered = 0
+    source_files_seen = 0
+    directories_scanned = 0
+    files_by_language = {}
+    manual_files = []
+    manual_count = 0
     candidates = []
     truncated = False
     for directory, dirs, names in os.walk(root, followlinks=False):
+        if directories_scanned >= 2000:
+            truncated = True
+            break
+        directories_scanned += 1
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
                          and not (Path(directory) / d).is_symlink())
         for name in sorted(names):
-            if not name.endswith((".py", ".ts", ".mts", ".js", ".mjs")) or name.startswith("test_") or name.endswith(("_test.py", ".test.ts", ".spec.ts", ".d.ts", ".d.mts", ".test.js", ".spec.js", ".test.mjs", ".spec.mjs")):
+            ext = Path(name).suffix.lower()
+            if ext not in AUTO_EXTENSIONS and ext not in MANUAL_EXTENSIONS:
                 continue
-            if scanned >= file_limit or considered >= unit_limit:
+            if name.startswith("test_") or name.endswith(("_test.py", ".test.ts", ".spec.ts", ".d.ts", ".d.mts", ".test.js", ".spec.js", ".test.mjs", ".spec.mjs", "_test.go")):
+                continue
+            if source_files_seen >= file_limit or considered >= unit_limit:
                 truncated = True
                 break
             source = Path(directory) / name
             if source.is_symlink():
                 continue
             relative = source.relative_to(root).as_posix()
+            language = AUTO_EXTENSIONS.get(ext, MANUAL_EXTENSIONS.get(ext))
+            source_files_seen += 1
+            files_by_language[language] = files_by_language.get(language, 0) + 1
+            if ext in MANUAL_EXTENSIONS or source.suffix not in AUTO_EXTENSIONS:
+                manual_count += 1
+                if len(manual_files) < 50:
+                    manual_files.append({"source_file":relative,"language":language,"status":"manual_only",
+                                         "reason":"no automatic frontend for this source extension",
+                                         "next_tool":"register_adapter" if language in ("c","cpp","rust","csharp") else "analyze"})
+                continue
             scanned += 1
             try:
                 if source.stat().st_size > MAX_SOURCE:
@@ -1135,7 +1202,11 @@ def project_candidates(root, file_limit=500, unit_limit=1000):
             break
     return {"profile": PROFILE, "profiles": [PROFILE, TS_PROFILE, JS_PROFILE], "files_scanned": scanned, "functions_considered": considered,
             "truncated": truncated, "file_limit": file_limit, "unit_limit": unit_limit,
-            "candidates": candidates}
+            "coverage": {"source_files_seen":source_files_seen, "directories_scanned":directories_scanned,
+                         "directory_limit":2000,"files_by_language":files_by_language,
+                         "manual_only_files":manual_count,"manual_only_examples":manual_files,
+                         "manual_rows_omitted":manual_count-len(manual_files)},
+            "capabilities":autoport_capabilities(), "candidates": candidates}
 
 
 def project_stage(binary, root, report, limit, iterations, timeout):
@@ -1503,6 +1574,11 @@ def project_main(argv):
             report.update(status="partial" if failures else ("verified" if results else "nothing_to_verify"),
                           attempted=len(results), verified=len(results)-failures, failed=failures,
                           results=results, eligible_remaining=max(0,counts["eligible"]-len(results)))
+        # "applied" means selected supported units, never complete project coverage.
+        report["coverage"]["refused_candidates"] = report["counts"]["refused"]
+        report["coverage"]["complete_automatic_port_claim"] = False
+        report["coverage"]["partial_frontend_coverage"] = bool(report["coverage"]["manual_only_files"] or
+                                                                 report["counts"]["refused"] or report["truncated"])
         # Keep agent responses bounded while retaining aggregate counts and all
         # attempted results. Eligible candidates first make the preview actionable.
         candidates = report["candidates"]
