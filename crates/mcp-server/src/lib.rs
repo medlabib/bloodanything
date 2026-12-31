@@ -22,7 +22,7 @@ mod plan;
 pub use plan::plan_project;
 use blood_anything_bridge::scaffold_bridge;
 use blood_anything_core::{
-    BridgeTarget, SourceLang, load_unit_config, read_to_string, sha256_bytes, tasks_dir,
+    BridgeTarget, SourceLang, read_to_string, sha256_bytes, tasks_dir,
     write_atomic,
 };
 use blood_anything_fuzzer::{run_bench, run_fuzz, run_lift, run_rollback};
@@ -733,21 +733,10 @@ impl McpServerState {
                 Ok((json!({"resultType":"complete","content":[{"type":"text","text":format!("Rollback `{slug}`: {res}")}],"structuredContent":res}),None))
             }
             "cockpit" => {
-                let unit_slug = args.get("unit_slug").and_then(|v| v.as_str()).unwrap_or("");
-                let unit_info = if !unit_slug.is_empty() {
-                    load_unit_config(&root, unit_slug).ok()
-                } else {
-                    None
-                };
-                Ok((
-                    json!({
-                        "resultType": "complete",
-                        "content": [{ "type": "text", "text": "Opened blood-anything Migration Cockpit (`ui://blood-anything/cockpit`)." }],
-                        "structuredContent": { "project_root": project_root, "unit_slug": unit_slug, "unit": unit_info },
-                        "_meta": { "ui": { "resourceUri": COCKPIT_URI } }
-                    }),
-                    None,
-                ))
+                let selected = args.get("unit_slug").and_then(Value::as_str).unwrap_or("");
+                let mut report=plan_project(&root,250)?;
+                report["selected_unit"]=json!(selected);
+                Ok((json!({"resultType":"complete","content":[{"type":"text","text":"Opened migration evidence and progress cockpit."}],"structuredContent":report,"_meta":{"ui":{"resourceUri":COCKPIT_URI}}}),None))
             }
             _ => Err(format!("unknown tool: {name}")),
         }

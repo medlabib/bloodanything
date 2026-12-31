@@ -1,226 +1,150 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>blood-anything — Migration Cockpit</title>
-  <style>
-    :root {
-      --bg: #0f1115;
-      --card: #171a21;
-      --border: #2a2f3a;
-      --fg: #e8ecf1;
-      --muted: #8b95a7;
-      --accent: #ef4444;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0; padding: 16px;
-      background: var(--bg); color: var(--fg);
-      font-family: var(--sans); font-size: 13px;
-    }
-    header {
-      display: flex; align-items: center; justify-content: space-between;
-      border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 14px;
-    }
-    h1 { font-size: 16px; margin: 0; display: flex; align-items: center; gap: 8px; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); display: inline-block; }
-    .tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
-    button.tab {
-      background: var(--card); color: var(--muted); border: 1px solid var(--border);
-      padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 12px;
-    }
-    button.tab.active { color: var(--fg); border-color: var(--accent); background: #23181b; }
-    .panel { display: none; }
-    .panel.active { display: block; }
-    .card {
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 8px; padding: 12px; margin-bottom: 10px;
-    }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
-    .badge {
-      display: inline-block; padding: 2px 6px; border-radius: 4px;
-      font-family: var(--mono); font-size: 11px; border: 1px solid var(--border);
-    }
-    .badge.ok { color: var(--ok); border-color: #14532d; background: #0b2416; }
-    .badge.warn { color: var(--warn); border-color: #78350f; background: #291708; }
-    .badge.err { color: var(--accent); border-color: #7f1d1d; background: #281010; }
-    pre {
-      background: #0b0d11; border: 1px solid var(--border); padding: 10px;
-      border-radius: 6px; overflow: auto; font-family: var(--mono); font-size: 11px; margin: 6px 0 0;
-    }
-    .bar-wrap { height: 14px; background: #0b0d11; border-radius: 4px; overflow: hidden; margin-top: 4px; }
-    .bar { height: 100%; background: var(--accent); }
-    .bar.ok { background: var(--ok); }
-    button.action {
-      background: var(--accent); color: #fff; border: none; border-radius: 6px;
-      padding: 7px 14px; cursor: pointer; font-weight: 600; font-size: 12px;
-    }
-    button.action:disabled { opacity: 0.4; cursor: not-allowed; }
-    .row { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
-    .muted { color: var(--muted); }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>blood-anything Cockpit</title>
+<style>
+:root{color-scheme:dark;--bg:#101113;--panel:#17191d;--line:#2c3037;--text:#ecedf0;--muted:#a3a9b3;--red:#ef4444;--green:#64d99c;--yellow:#f4ba62;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif;padding:20px}
+h1,h2,h3,p{margin:0}h1{font-size:20px;letter-spacing:-.04em}h2{font-size:16px}h3{font-size:14px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px}.dot{width:13px;height:13px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);background:var(--red)}
+.muted{color:var(--muted);font-size:12px}.mono,code{font-family:var(--mono);overflow-wrap:anywhere}
+button,input,select{font:inherit;border:1px solid var(--line);background:#202329;color:var(--text);border-radius:6px;padding:8px 10px}
+button{cursor:pointer}button:hover:not(:disabled){border-color:var(--muted)}button:disabled{opacity:.42;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.primary{background:#ba292d;border-color:#d23b41;color:white;font-weight:650}
+.root{display:flex;gap:8px;align-items:center;margin:16px 0}.root input{flex:1;min-width:100px;font-family:var(--mono)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
+.metric,.card{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:12px}
+.metric strong{display:block;font-size:24px;letter-spacing:-.04em;margin-top:4px}.ok{color:var(--green)}.warn{color:var(--yellow)}.err{color:#fb8585}
+.layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(260px,1fr);gap:12px}
+.toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0 8px}.toolbar input{flex:1;min-width:100px}.toolbar select{max-width:100%}
+.table{max-height:420px;overflow:auto}.unit{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:11px 6px}
+.unit:last-child{border:0}.unit[aria-selected="true"]{background:#261d20;border-left:3px solid var(--red);padding-left:6px}.unit .name{font-weight:600;overflow-wrap:anywhere}.unit .sub{font-size:12px;margin-top:4px;color:var(--muted)}
+.chip{border:1px solid var(--line);padding:3px 7px;border-radius:20px;white-space:nowrap;font-size:11px;align-self:start}
+.detail-title{display:flex;justify-content:space-between;gap:8px}.detail-title h2{overflow-wrap:anywhere}.next{margin-top:12px;background:#211b1d;border-left:3px solid var(--red);padding:10px;border-radius:3px}
+.ledger{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.ledger div{padding:8px;background:#101215;border:1px solid var(--line);border-radius:6px}.ledger strong{display:block;font-size:16px;margin-top:3px}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.detail p{margin-top:8px;line-height:1.45}
+pre{margin:10px 0 0;background:#0c0d0f;padding:10px;border:1px solid var(--line);border-radius:6px;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px var(--mono)}
+.result{margin-top:12px}.empty{padding:18px 6px;color:var(--muted)}
+@media(max-width:740px){body{padding:12px}.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.table{max-height:300px}}
+</style>
 </head>
 <body>
-  <header>
-    <h1><span class="dot"></span> blood-anything Cockpit</h1>
-    <span id="status" class="badge">MCP 2026-07-28</span>
-  </header>
-
-  <div class="tabs">
-    <button class="tab active" data-tab="hotpaths">Hot-Paths &amp; ROI</button>
-    <button class="tab" data-tab="diff">Equivalence &amp; Anti-Cheat</button>
-    <button class="tab" data-tab="bench">Latency &amp; Wasm Size</button>
-    <button class="tab" data-tab="lift">State Model &amp; Lift</button>
-  </div>
-
-  <section id="hotpaths" class="panel active">
-    <div class="card">
-      <div class="row"><strong>Candidate Units</strong><span id="unit-count" class="muted">0 units</span></div>
-      <table>
-        <thead><tr><th>Unit</th><th>Lang</th><th>Target</th><th>Suitability</th><th>Score</th></tr></thead>
-        <tbody id="units-tbody"><tr><td colspan="5" class="muted">Waiting for tool result...</td></tr></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section id="diff" class="panel">
-    <div class="card">
-      <strong>Gate Verification Checks</strong>
-      <div id="checks-grid" style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;"></div>
-    </div>
-    <div class="card">
-      <strong>Shrunk Counterexample / Mismatches</strong>
-      <pre id="diff-json">No mismatches recorded.</pre>
-    </div>
-  </section>
-
-  <section id="bench" class="panel">
-    <div class="card">
-      <strong>ABBA Latency (p50) &amp; 10x Linearity</strong>
-      <div id="bench-bars" style="margin-top:8px;" class="muted">Run <code>bench</code> to populate latency ledger.</div>
-    </div>
-    <div class="card">
-      <strong>WebAssembly Size Ledger</strong>
-      <div id="wasm-size" style="margin-top:6px;" class="muted">Native target or not yet measured.</div>
-    </div>
-  </section>
-
-  <section id="lift" class="panel">
-    <div class="card">
-      <strong>Finite-State Model (<code>verify.spec</code>)</strong>
-      <pre id="statechart">Run `gate --verify` to render stateDiagram-v2.</pre>
-    </div>
-    <div class="card row">
-      <div>
-        <strong>Lift &amp; Delete Legacy</strong>
-        <div class="muted">Enabled only after passing gate receipt and 0% fallback rate.</div>
-      </div>
-      <button id="lift-btn" class="action" disabled>Lift Unit</button>
-    </div>
-  </section>
-
-  <script>
-    (() => {
-      let rpcId = 1;
-      let currentProjectRoot = "";
-      let currentUnitSlug = "";
-
-      document.querySelectorAll("button.tab").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          document.querySelectorAll("button.tab").forEach((b) => b.classList.remove("active"));
-          document.querySelectorAll("section.panel").forEach((p) => p.classList.remove("active"));
-          btn.classList.add("active");
-          document.getElementById(btn.dataset.tab).classList.add("active");
-        });
-      });
-
-      function sendRpc(method, params) {
-        window.parent.postMessage({ jsonrpc: "2.0", id: rpcId++, method, params }, "*");
-      }
-
-      function renderPayload(data) {
-        if (!data || typeof data !== "object") return;
-        if (data.project_root) currentProjectRoot = data.project_root;
-        if (data.unit_slug) currentUnitSlug = data.unit_slug;
-
-        if (Array.isArray(data.units)) {
-          document.getElementById("unit-count").textContent = `${data.units.length} units`;
-          const tbody = document.getElementById("units-tbody");
-          tbody.innerHTML = data.units.map((u) => {
-            const cls = u.suitability === "pure" ? "ok" : u.suitability === "blocked" ? "err" : "warn";
-            return `<tr><td><code>${escapeHtml(u.slug)}</code></td><td>${escapeHtml(u.lang)}</td><td>${escapeHtml(u.recommended_target)}</td><td><span class="badge ${cls}">${escapeHtml(u.suitability)}</span></td><td>${Number(u.score || 0).toFixed(2)}</td></tr>`;
-          }).join("");
-        }
-
-        if (data.checks) {
-          const grid = document.getElementById("checks-grid");
-          grid.innerHTML = Object.entries(data.checks).map(([k, ok]) =>
-            `<span class="badge ${ok ? "ok" : "err"}">${escapeHtml(k)}: ${ok ? "PASS" : "FAIL"}</span>`
-          ).join("");
-          document.getElementById("lift-btn").disabled = !data.passed;
-        }
-
-        if (data.mismatches && data.mismatches.length > 0) {
-          document.getElementById("diff-json").textContent = JSON.stringify(data.mismatches, null, 2);
-        } else if (data.shrunk_counterexample) {
-          document.getElementById("diff-json").textContent = JSON.stringify(data.shrunk_counterexample, null, 2);
-        } else if (data.passed) {
-          document.getElementById("diff-json").textContent = `PASS: ${data.cases_matched}/${data.cases_total} cases matched.`;
-        }
-
-        if (typeof data.legacy_p50_us === "number") {
-          const max = Math.max(data.legacy_p50_us, data.blood_p50_us, 1);
-          document.getElementById("bench-bars").innerHTML =
-            `<div>Legacy p50: ${data.legacy_p50_us.toFixed(1)} µs (10x=${Number(data.legacy_ratio_10x || 0).toFixed(2)}x)</div>` +
-            `<div class="bar-wrap"><div class="bar" style="width:${(data.legacy_p50_us/max)*100}%"></div></div>` +
-            `<div style="margin-top:8px;">Blood p50: ${data.blood_p50_us.toFixed(1)} µs (10x=${Number(data.blood_ratio_10x || 0).toFixed(2)}x) — <strong>${escapeHtml(data.verdict || "")}</strong></div>` +
-            `<div class="bar-wrap"><div class="bar ok" style="width:${(data.blood_p50_us/max)*100}%"></div></div>`;
-        }
-
-        if (typeof data.wasm_raw_bytes === "number") {
-          document.getElementById("wasm-size").textContent =
-            `Raw: ${data.wasm_raw_bytes} B | gzip -9: ${data.wasm_gzip_bytes ?? 0} B`;
-        }
-
-        if (data.verify_statechart) {
-          document.getElementById("statechart").textContent = data.verify_statechart;
-        }
-      }
-
-      function escapeHtml(s) {
-        return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
-      }
-
-      document.getElementById("lift-btn").addEventListener("click", () => {
-        if (!currentProjectRoot || !currentUnitSlug) return;
-        sendRpc("tools/call", {
-          name: "lift",
-          arguments: { project_root: currentProjectRoot, unit_slug: currentUnitSlug, dry_run: true }
-        });
-      });
-
-      window.addEventListener("message", (ev) => {
-        const msg = ev.data;
-        if (!msg || typeof msg !== "object") return;
-        if (msg.method === "ui/notifications/tool-result" && msg.params) {
-          const payload = msg.params.structuredContent || msg.params.data || msg.params;
-          renderPayload(payload);
-        }
-      });
-
-      sendRpc("ui/initialize", {
-        protocolVersion: "2026-07-28",
-        appInfo: { name: "blood-anything-cockpit", version: "0.1.0" },
-        appCapabilities: {}
-      });
-    })();
-  </script>
+<header><div class="brand"><span class="dot" aria-hidden="true"></span><div><h1>blood-anything Cockpit</h1><p class="muted">Migration evidence &amp; progress</p></div></div><p id="connection" class="muted" role="status">Waiting for project</p></header>
+<form class="root" id="project-form"><label for="root" class="muted">Project</label><input id="root" placeholder="/path/to/project" required><button class="primary" type="submit">Refresh plan</button></form>
+<section class="stats" aria-label="Migration summary">
+<div class="metric"><span class="muted">Units</span><strong id="total">—</strong></div>
+<div class="metric"><span class="muted">Verified or later</span><strong class="ok" id="verified">—</strong></div>
+<div class="metric"><span class="muted">Need work</span><strong id="pending">—</strong></div>
+<div class="metric"><span class="muted">Review / recovery</span><strong class="warn" id="review">—</strong></div>
+</section>
+<main class="layout">
+<section class="card"><h2>Migration units</h2><div class="toolbar"><input id="search" placeholder="Find unit…" aria-label="Search migration units"><select id="filter" aria-label="Filter status"><option value="">All stages</option></select></div>
+<div id="unit-list" class="table" role="listbox" aria-label="Migration units"><div class="empty">Run plan or open the cockpit with a project.</div></div>
+<p id="visible-count" class="muted" style="margin-top:8px"></p></section>
+<section class="card detail" aria-label="Selected unit">
+<div class="detail-title"><h2 id="selected-title">Select a unit</h2><span class="chip" id="selected-status">—</span></div>
+<p id="selected-meta" class="muted"></p>
+<div class="next"><span class="muted">Recommended next action</span><h3 id="next-action">—</h3><p id="reason" class="muted"></p></div>
+<div class="ledger">
+<div><span class="muted">Recorded cases</span><strong id="cases">—</strong></div>
+<div><span class="muted">Minimum tests</span><strong id="tests">—</strong></div>
+<div><span class="muted">Artifact</span><strong id="artifact">—</strong></div>
+<div><span class="muted">Gate receipt</span><strong id="receipt">—</strong></div>
+<div><span class="muted">Fuzz evidence</span><strong id="fuzz">—</strong></div>
+<div><span class="muted">Benchmark</span><strong id="bench">—</strong></div>
+</div>
+<p id="dependencies" class="muted"></p>
+<div class="actions"><button id="audit" disabled>Audit evidence</button><button id="preview" disabled>Preview lift</button></div>
+<p class="muted">Preview is read-only. Applying lift requires a reviewed verification command.</p>
+<pre id="detail-output">No selected unit.</pre>
+</section>
+</main>
+<section class="card result"><h2>Latest tool result</h2><pre id="result" aria-live="polite">Waiting for MCP tool output.</pre></section>
+<script>
+(()=>{
+ const $=id=>document.getElementById(id);
+ let rpcId=1,units=[],selected="",pending=new Map(),project="";
+ const label=s=>String(s??"—").replaceAll("_"," ");
+ const statusColor=s=>["verified","fuzzed","review_cutover"].includes(s)?"ok":["invalid","invalid_evidence"].includes(s)?"err":"warn";
+ const formatBytes=n=>Number.isFinite(n)?n>=1048576?(n/1048576).toFixed(1)+" MiB":n>=1024?(n/1024).toFixed(1)+" KiB":n+" B":"—";
+ function send(method,params){
+  const id=rpcId++;
+  pending.set(id,method==="tools/call"?params.name:method);
+  window.parent.postMessage({jsonrpc:"2.0",id,method,params},"*");
+ }
+ function call(name,args){$("connection").textContent="Running "+name+"…";send("tools/call",{name,arguments:args});}
+ function renderList(){
+  const term=$("search").value.toLowerCase(),filter=$("filter").value;
+  const display=units.filter(u=>(!filter||u.status===filter)&&[u.slug,u.symbol,u.lang,u.status].some(v=>String(v??"").toLowerCase().includes(term)));
+  const list=$("unit-list"); list.replaceChildren();
+  for(const u of display){
+   const b=document.createElement("button");b.className="unit";b.type="button";b.setAttribute("role","option");b.setAttribute("aria-selected",String(u.slug===selected));
+   const left=document.createElement("div"),name=document.createElement("div"),sub=document.createElement("div"),chip=document.createElement("span");
+   name.className="name";name.textContent=u.symbol||u.slug;sub.className="sub";sub.textContent=[u.slug,u.lang,u.target||u.recommended_target].filter(Boolean).join(" · ");
+   left.append(name,sub);chip.className="chip "+statusColor(u.status);chip.textContent=label(u.status||u.suitability);b.append(left,chip);
+   b.addEventListener("click",()=>{selected=u.slug;renderList();renderDetail();});list.append(b);
+  }
+  if(!display.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="No matching units.";list.append(empty);}
+  $("visible-count").textContent=display.length+" of "+units.length+" shown";
+ }
+ function renderDetail(){
+  const u=units.find(x=>x.slug===selected),c=u?.constraints||{};
+  $("selected-title").textContent=u?.symbol||u?.slug||"Select a unit";
+  $("selected-status").textContent=label(u?.status);$("selected-status").className="chip "+statusColor(u?.status);
+  $("selected-meta").textContent=u?[u.slug,u.lang,u.target].filter(Boolean).join(" · "):"";
+  $("next-action").textContent=label(u?.next_tool);$("reason").textContent=u?.reason||"";
+  $("cases").textContent=c.recorded_cases??"—";$("tests").textContent=c.required_test_count??"—";$("artifact").textContent=formatBytes(c.artifact_bytes);
+  $("receipt").textContent=c.receipt_current?"Current":"Not current";$("receipt").className=c.receipt_current?"ok":"warn";
+  $("fuzz").textContent=c.fuzz_current?"Current":"Not current";$("bench").textContent=c.bench_current?"Current":"Not current";
+  $("dependencies").textContent=u?.dependency_candidates?.length?"Dependency candidates: "+u.dependency_candidates.join(", "):"";
+  $("audit").disabled=!u||!project||u.status==="candidate";$("preview").disabled=!u||!project||!c.receipt_current;
+  $("detail-output").textContent=u?.audit_failures?.length?JSON.stringify(u.audit_failures,null,2):u?"No reported integrity failures.":"No selected unit.";
+ }
+ function renderPlan(data){
+  project=data.project_root||project;$("root").value=project;
+  units=data.units||[];if(data.selected_unit)selected=data.selected_unit;
+  if(!units.some(u=>u.slug===selected))selected=units[0]?.slug||"";
+  const counts=data.status_counts||{};
+  const verified=(counts.verified||0)+(counts.fuzzed||0)+(counts.review_cutover||0);
+  const review=(counts.review||0)+(counts.lifted_or_recovery||0)+(counts.invalid||0)+(counts.invalid_evidence||0);
+  const total=data.unit_count??units.length;
+  $("total").textContent=total;$("verified").textContent=verified;$("review").textContent=review;$("pending").textContent=Math.max(0,total-verified-review);
+  const filter=$("filter"),value=filter.value;filter.replaceChildren(new Option("All stages",""));
+  for(const s of [...new Set(units.map(u=>u.status).filter(Boolean))].sort())filter.add(new Option(label(s),s));
+  if([...filter.options].some(o=>o.value===value))filter.value=value;
+  renderList();renderDetail();
+ }
+ function renderPayload(data){
+  if(!data||typeof data!=="object")return;
+  if(data.project_root)project=data.project_root;
+  if(Array.isArray(data.units))renderPlan(data);
+  else if(data.plan&&Array.isArray(data.plan.units))renderPlan({...data.plan,selected_unit:data.unit_slug});
+  else if(data.unit_slug===selected&&("integrity_ok" in data||data.dry_run))$("detail-output").textContent=JSON.stringify(data,null,2);
+  $("result").textContent=JSON.stringify(data,null,2);
+  $("connection").textContent="Tool result received";
+ }
+ $("project-form").addEventListener("submit",e=>{e.preventDefault();project=$("root").value.trim();if(project)call("plan",{project_root:project,limit:250});});
+ $("search").addEventListener("input",renderList);$("filter").addEventListener("change",renderList);
+ $("audit").addEventListener("click",()=>call("audit",{project_root:project,unit_slug:selected}));
+ $("preview").addEventListener("click",()=>call("lift",{project_root:project,unit_slug:selected,dry_run:true}));
+ window.addEventListener("message",ev=>{
+  if(ev.source!==window.parent)return;
+  const msg=ev.data;if(!msg||typeof msg!=="object")return;
+  if(msg.method==="ui/notifications/tool-result"){const p=msg.params||{};renderPayload(p.structuredContent||p.data||p);return;}
+  if(msg.id&&pending.has(msg.id)){
+   const method=pending.get(msg.id);pending.delete(msg.id);
+   if(msg.error){$("connection").textContent="Tool error";$("detail-output").textContent=msg.error.message||JSON.stringify(msg.error);return;}
+   if(method==="ui/initialize"){window.parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/initialized"},"*");$("connection").textContent="Connected";return;}
+   renderPayload(msg.result?.structuredContent||msg.result?.data||msg.result);
+  }
+ });
+ send("ui/initialize",{protocolVersion:"2026-07-28",appInfo:{name:"blood-anything-cockpit",version:"0.2.0"},appCapabilities:{}});
+})();
+</script>
 </body>
 </html>

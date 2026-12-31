@@ -359,3 +359,12 @@ def test_adapter_protocol_and_plan(tmp_path):
     subprocess.run([BIN,"bridge",str(project),cfg["slug"]],check=True,capture_output=True)
     assert plan()["status"]=="needs_gate"
     assert (project/"blood"/cfg["slug"]/("ba_"+cfg["slug"]+"_host.h")).is_file()
+
+
+def test_offline_cockpit_projection():
+    response=_stdio_exchange([{"jsonrpc":"2.0","id":1,"method":"tools/call",
+        "params":{"name":"cockpit","arguments":{"project_root":PYEX,"unit_slug":"normalizer_py_normalize_record"}}}])[0]["result"]
+    plan=response["structuredContent"]
+    assert plan["selected_unit"]=="normalizer_py_normalize_record"
+    assert plan["unit_count"]>=1
+    assert response["_meta"]["ui"]["resourceUri"]=="ui://blood-anything/cockpit"
