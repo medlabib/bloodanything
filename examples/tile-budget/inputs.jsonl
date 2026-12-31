@@ -1,0 +1,12 @@
+{"fn":"remaining_tiles","args":[8192,4096,16]}
+{"fn":"remaining_tiles","args":[8192,8192,16]}
+{"fn":"remaining_tiles","args":[31,0,16]}
+{"fn":"remaining_tiles","args":[100,17,3]}
+{"fn":"remaining_tiles","args":[0,0,1]}
+{"fn":"remaining_tiles","args":[100,101,16]}
+{"fn":"remaining_tiles","args":[-1,0,16]}
+{"fn":"remaining_tiles","args":[100,-1,16]}
+{"fn":"remaining_tiles","args":[100,10,0]}
+{"fn":"remaining_tiles","args":[100,10,-1]}
+{"fn":"remaining_tiles","args":[1000000000000,1,32]}
+{"fn":"remaining_tiles","args":[2147483647,0,64]}

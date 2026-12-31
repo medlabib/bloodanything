@@ -1,0 +1,33 @@
+{
+  "unit_id": "tile_core.c::remaining_tiles",
+  "slug": "tile_core_c_remaining_tiles",
+  "lang": "c",
+  "source_file": "tile_core.c",
+  "symbol": "remaining_tiles",
+  "target": "native",
+  "functions": [
+    {
+      "name": "remaining_tiles",
+      "start_line": 4,
+      "end_line": 7,
+      "params": [
+        {"name":"capacity","source_type":"int64_t","blood_type":"i64"},
+        {"name":"used","source_type":"int64_t","blood_type":"i64"},
+        {"name":"tile_bytes","source_type":"int64_t","blood_type":"i64"}
+      ],
+      "return_source_type": "int64_t",
+      "return_blood_type": "i64",
+      "is_async": false,
+      "is_method": false,
+      "class_name": null,
+      "detected_effects": [],
+      "can_throw": false
+    }
+  ],
+  "detected_effects": [],
+  "legacy_loc": 4,
+  "bridge_artifact": null,
+  "wrapper_file": null,
+  "is_stateful": false,
+  "oracle_cmd": ["./build/tilebudget-legacy", "--oracle"]
+}

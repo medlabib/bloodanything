@@ -1,0 +1,53 @@
+// Original tile memory budget core, ported from tile_core.c.
+namespace ba.tile_core_c_remaining_tiles;
+
+@derive(Eq, Show)
+pub struct PortError {
+    pub error_type: str
+    pub message: str
+}
+
+fn remaining_tiles(capacity: i64, used: i64, tile_bytes: i64) -> i64 {
+    if capacity < 0i64 || used < 0i64 || used > capacity || tile_bytes <= 0i64 {
+        return -1i64
+    }
+    (capacity - used) / tile_bytes
+}
+
+pub fn dispatch(fn_name: str, args_json: str) -> str fails { PortError } {
+    if fn_name != "remaining_tiles" {
+        fail PortError { error_type: "UnknownFunction", message: "unknown function: $fn_name" }
+    }
+    let args = try {
+        std.json.Value.parse(args_json)?
+    } catch {
+        _ => fail PortError { error_type: "ArgumentError", message: "expected three i64 integers" }
+    }
+    if args.len() != 3u64 {
+        fail PortError { error_type: "ArgumentError", message: "expected three i64 integers" }
+    }
+    let capacity = match args.at_view(0u64) {
+        .Some(v) => match v.as_i64() {
+            .Some(n) => n,
+            .None => fail PortError { error_type: "ArgumentError", message: "expected three i64 integers" },
+        },
+        .None => fail PortError { error_type: "ArgumentError", message: "expected three i64 integers" },
+    }
+    let used = match args.at_view(1u64) {
+        .Some(v) => match v.as_i64() {
+            .Some(n) => n,
+            .None => fail PortError { error_type: "ArgumentError", message: "expected three i64 integers" },
+        },
+        .None => fail PortError { error_type: "ArgumentError", message: "expected three i64 integers" },
+    }
+    let tile_bytes = match args.at_view(2u64) {
+        .Some(v) => match v.as_i64() {
+            .Some(n) => n,
+            .None => fail PortError { error_type: "ArgumentError", message: "expected three i64 integers" },
+        },
+        .None => fail PortError { error_type: "ArgumentError", message: "expected three i64 integers" },
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_i64(remaining_tiles(capacity, used, tile_bytes))
+    out.to_str() ?? ""
+}
