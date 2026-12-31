@@ -301,12 +301,12 @@ class TypeScriptAutoPortTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.file = self.root / "score.ts"
         (self.root / "package.json").write_text('{"type":"module"}')
 
     def plan(self, body, result="number"):
-        self.file.write_text(f"export function score(x: number, y: number): {result} {{\n{body}\n}}\n")
+        self.file.write_text(f"export function score(x: number, y: number): {result} {{\n{body}\n}}\n", encoding="utf-8")
         return autoport.inspect(self.root, "score.ts", "score")
 
     def test_numeric_and_boolean_frontend(self):
@@ -387,11 +387,11 @@ class JavaScriptAutoPortTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.file = self.root / "core.mjs"
 
     def plan(self, body):
-        self.file.write_text(f"export function score(x, y) {{\n{body}\n}}\n")
+        self.file.write_text(f"export function score(x, y) {{\n{body}\n}}\n", encoding="utf-8")
         return autoport.inspect(self.root, self.file.name, "score")
 
     def test_infers_consistent_result_without_running_module(self):
