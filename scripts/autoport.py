@@ -783,16 +783,21 @@ class NativeScalarParser(TypedScriptParser):
 
     def functions(self):
         lang=self.lang
+        package_offset,class_offset=None,None
         if lang=="go":
             self.take("package")
             self.container=self.name()
+            # Ordinary single-line package statement only for guarded imports.
+            _,offset,_=self.tokens[self.i-1]
+            package_offset=offset+len(self.container)
             self.end_statement()
         elif lang=="csharp":
             self.take("public")
             self.take("static")
             self.take("class")
             self.container=self.name()
-            self.take("{")
+            _,offset,_=self.take("{")
+            class_offset=offset+1
         funcs=[]
         seen=set()
         type_name={"go":"int64","c":"int64_t","cpp":"int64_t","rust":"i64","csharp":"long"}[lang]
@@ -851,6 +856,8 @@ class NativeScalarParser(TypedScriptParser):
                 body=body,decorator_list=[],lineno=line,end_lineno=end)
             fn.insertion_offset=insertion
             fn.native_container=self.container
+            fn.native_package_offset=package_offset
+            fn.native_class_offset=class_offset
             fn.native_param_type=type_name
             fn.native_return_type=result
             funcs.append(fn)
@@ -1042,12 +1049,14 @@ def make_plan(root, file, data, fn, translator, profile, lang, target):
     slug = slug_for(unit_id)
     params = [a.arg for a in fn.args.args]
     port = port_source(slug, symbol, len(params), core, translator.result_type, {"typescript": "TypeScript", "javascript": "JavaScript", "python": "Python", **NATIVE_LABELS}[lang])
+    integration=native_integration(root,file,fn,lang,slug) if lang in NATIVE_PROFILES else None
+    automatic_apply=integration["automatic_apply_supported"] if integration is not None else True
     return ({"supported": True, "profile": profile, "lang": lang, "target": target, "unit_id": unit_id, "unit_slug": slug,
              "source_file": relative, "source_sha256": sha(data), "symbol": symbol,
              "parameters": params, "builtin_guards": sorted(translator.builtin_guards), "return_type": translator.result_type, "domain": {"min": MIN_INPUT, "max": MAX_INPUT},
              "generated_sha256": sha(port.encode()), "generated_port": port,
-             "outside_domain": "legacy fallback after guarded apply" if lang not in NATIVE_PROFILES else "native verification profile; source remains unchanged",
-             "automatic_apply_supported": lang not in NATIVE_PROFILES,
+             "outside_domain": "legacy fallback after guarded apply" if automatic_apply else "verification only; required integration context is missing",
+             "automatic_apply_supported": automatic_apply, "native_integration":integration,
              "proof_scope": "range analysis of supported integer expressions; not formal functional equivalence"},
             fn, data)
 
@@ -1133,7 +1142,200 @@ def script_guard_edits(text, fn, plan, wrapper):
     return [(0, import_line), (fn.insertion_offset, guard)]
 
 
+def go_module(root,file):
+    """Only a root module can resolve the generated root/blood cgo packages."""
+    for parent in file.parents:
+        if not parent.is_relative_to(root):
+            break
+        candidate=parent/"go.mod"
+        if candidate.exists():
+            if parent != root or candidate.is_symlink() or candidate.stat().st_size > MAX_SOURCE:
+                return None
+            match=re.search(r"(?m)^module[ \t]+([A-Za-z0-9][A-Za-z0-9_.\-/]*)[ \t]*\r?$",candidate.read_text(encoding="utf-8"))
+            if match and all(p not in ("",".","..") for p in match[1].split("/")):
+                return match[1]
+            return None
+    return None
+
+
+def native_integration(root,file,fn,lang,slug):
+    pkg="ba_"+slug
+    folder=f"blood/{slug}"
+    artifact=(f"{pkg}.dll" if os.name=="nt" else f"lib{pkg}.dylib" if sys.platform=="darwin" else f"lib{pkg}.so")
+    result={"artifact":f"{folder}/{artifact}","link_library":pkg,
+            "native_library_directory":folder,
+            "build_configuration":"Use the host project's verification command with the generated library on its link/load path."}
+    if lang=="go":
+        module=go_module(root,file)
+        source=file.read_bytes().decode("utf-8")
+        offset=fn.native_package_offset
+        if offset is None or not re.match(r"[ \t]*(?:\r?\n|$)",source[offset:]):
+            fn.native_package_offset=None
+        # No alternate build tags, multiline package clauses or source imports are supported.
+        result["go_module"]=module
+        result["go_import"]=f"{module}/{folder}" if module else None
+        result["build_configuration"]="Root go.mod and CGO_ENABLED=1 required; generated package embeds its link flags."
+        result["automatic_apply_supported"]=bool(module and fn.native_package_offset is not None)
+    else:
+        result["automatic_apply_supported"]=True
+    return result
+
+
+def native_guard_edits(text,fn,plan,wrapper):
+    lang=plan["lang"]
+    alias="ba_guard_"+plan["unit_slug"]
+    prefix="ba_"+plan["unit_slug"]
+    require(alias not in text and prefix not in text,"generated native name collides with source")
+    params=plan["parameters"]
+    args=", ".join(params)
+    symbol=plan["symbol"]
+    boolean=plan["return_type"]=="bool"
+    cond=" && ".join(f"({p} >= {MIN_INPUT} && {p} <= {MAX_INPUT})" for p in params)
+    newline="\r\n" if "\r\n" in text else "\n"
+    if lang=="go":
+        require(wrapper.endswith(".go") and fn.native_package_offset is not None,"expected a Go cgo wrapper and ordinary package clause")
+        module=plan["native_integration"].get("go_import")
+        require(module,"automatic Go apply requires the root go.mod module")
+        common="ba_guard_native_common"
+        require(common not in text,"generated Go import alias collides with source")
+        imports=f'\nimport {alias}_pkg "{module}"\n'
+        shared_imports=f'''\nimport (
+    {common}_json "encoding/json"
+    {common}_os "os"
+    {common}_strings "strings"
+)
+'''
+        guard=f'''
+    // blood-anything: bounded verified dispatch; retain original otherwise.
+    if {alias}_mode, {alias}_set := {common}_os.LookupEnv("BLOOD_ANYTHING_MODE"); (!{alias}_set || {common}_strings.EqualFold({alias}_mode, "blood")) && ({cond}) {{
+        {alias}_raw, {alias}_err := {alias}_pkg.CallBlood("{symbol}", {args})
+        if {alias}_err != nil {{ panic({alias}_err) }}
+        var {alias}_result {"bool" if boolean else "int64"}
+        if {alias}_err = {common}_json.Unmarshal({alias}_raw, &{alias}_result); {alias}_err != nil {{ panic({alias}_err) }}
+        return {alias}_result
+    }}
+'''
+        return [(fn.native_package_offset,imports.replace("\n",newline)),(fn.native_package_offset,shared_imports.replace("\n",newline)),(fn.insertion_offset,guard.replace("\n",newline))]
+    if lang in ("c","cpp"):
+        require(wrapper.endswith("_host.h"),"expected native C ABI header")
+        relative=os.path.relpath(wrapper,Path(plan["source_file"]).parent).replace(os.sep,"/")
+        require(re.fullmatch(r"[A-Za-z0-9_./-]+",relative),"unsupported native wrapper include path")
+        includes=f'''#include "{relative}"
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <inttypes.h>
+#include <errno.h>
+'''
+        fmt='"[' + ','.join('%" PRId64 "' for _ in params) + ']"'
+        result_code=(
+            f'''        if ({alias}_len == 4 && memcmp({alias}_out, "true", 4) == 0) {{ errno = {alias}_saved_errno; return true; }}
+        if ({alias}_len == 5 && memcmp({alias}_out, "false", 5) == 0) {{ errno = {alias}_saved_errno; return false; }}
+        abort();''' if boolean else
+            f'''        {alias}_out[{alias}_len] = '\\0';
+        char *{alias}_end = NULL;
+        errno = 0;
+        intmax_t {alias}_result = strtoimax((const char *){alias}_out, &{alias}_end, 10);
+        if (errno == ERANGE || {alias}_end == (char *){alias}_out || {alias}_end != (char *){alias}_out + {alias}_len || {alias}_result < INT64_MIN || {alias}_result > INT64_MAX) abort();
+        errno = {alias}_saved_errno;
+        return (int64_t){alias}_result;''')
+        guard=f'''
+    /* blood-anything: bounded verified dispatch; retain original otherwise. */
+    const int {alias}_saved_errno = errno;
+    const char *{alias}_mode = getenv("BLOOD_ANYTHING_MODE");
+    if ((!{alias}_mode || strcmp({alias}_mode, "blood") == 0) && ({cond})) {{
+        char {alias}_args[128];
+        uint8_t {alias}_out[64];
+        uint32_t {alias}_len = 0;
+        int {alias}_size = snprintf({alias}_args, sizeof {alias}_args, {fmt}, {args});
+        if ({alias}_size < 0 || (size_t){alias}_size >= sizeof {alias}_args || blood_thread_enter() != 0) abort();
+        int32_t {alias}_rc = {prefix}_call((const uint8_t *)"{symbol}", sizeof "{symbol}" - 1,
+            (const uint8_t *){alias}_args, (size_t){alias}_size, {alias}_out, sizeof {alias}_out - 1, &{alias}_len);
+        int32_t {alias}_trap = blood_last_trap_code();
+        blood_thread_leave();
+        if ({alias}_rc != 0 || {alias}_trap != 0 || {alias}_len >= sizeof {alias}_out) abort();
+{result_code}
+    }}
+    errno = {alias}_saved_errno;
+'''
+        return [(0,includes.replace("\n",newline)),(fn.insertion_offset,guard.replace("\n",newline))]
+    if lang=="rust":
+        require(wrapper.endswith("_host.h"),"expected native ABI contract")
+        declarations=f'''#[link(name = "{prefix}")]
+unsafe extern "C" {{
+    #[link_name = "blood_thread_enter"] fn {alias}_enter() -> i32;
+    #[link_name = "blood_thread_leave"] fn {alias}_leave();
+    #[link_name = "blood_last_trap_code"] fn {alias}_trap() -> i32;
+    #[link_name = "{prefix}_call"] fn {alias}_call(n: *const u8, nl: usize, a: *const u8, al: usize, o: *mut u8, cap: usize, len: *mut u32) -> i32;
+}}
+'''
+        fmt="["+",".join(["{}"]*len(params))+"]"
+        guard=f'''
+    // blood-anything: bounded verified dispatch; retain original otherwise.
+    if std::env::var("BLOOD_ANYTHING_MODE").map_or(true, |m| m.eq_ignore_ascii_case("blood")) && ({cond}) {{
+        let ba_name = b"{symbol}";
+        let ba_args = format!("{fmt}", {args});
+        let mut ba_out = [0u8; 64];
+        let mut ba_len = 0u32;
+        let (ba_rc, ba_trap) = unsafe {{
+            assert_eq!({alias}_enter(), 0, "Blood thread registration failed");
+            let rc = {alias}_call(ba_name.as_ptr(), ba_name.len(), ba_args.as_ptr(), ba_args.len(), ba_out.as_mut_ptr(), ba_out.len(), &mut ba_len);
+            let trap = {alias}_trap();
+            {alias}_leave();
+            (rc, trap)
+        }};
+        assert!(ba_rc == 0 && ba_trap == 0 && (ba_len as usize) <= ba_out.len(), "Blood ABI call failed");
+        return std::str::from_utf8(&ba_out[..ba_len as usize]).expect("invalid Blood UTF-8").parse::<{"bool" if boolean else "i64"}>().expect("invalid Blood scalar result");
+    }}
+'''
+        # The source grammar disallows arbitrary local declarations; still
+        # reject parameter collisions with generated local names.
+        require(not set(params)&{"ba_name","ba_args","ba_out","ba_len","ba_rc","ba_trap"},"native guard local name collision")
+        return [(0,declarations.replace("\n",newline)),(fn.insertion_offset,guard.replace("\n",newline))]
+    if lang=="csharp":
+        require(wrapper.endswith("_host.h") and fn.native_class_offset is not None,"expected native ABI contract and static class")
+        attribute=f'global::System.Runtime.InteropServices.DllImport("{prefix}", CallingConvention=global::System.Runtime.InteropServices.CallingConvention.Cdecl, ExactSpelling=true'
+        declarations=f'''
+    [{attribute}, EntryPoint="blood_thread_enter")]
+    private static extern int {alias}_enter();
+    [{attribute}, EntryPoint="blood_thread_leave")]
+    private static extern void {alias}_leave();
+    [{attribute}, EntryPoint="blood_last_trap_code")]
+    private static extern int {alias}_trap();
+    [{attribute}, EntryPoint="{prefix}_call")]
+    private static extern int {alias}_call(byte[] n, global::System.UIntPtr nl, byte[] a, global::System.UIntPtr al,
+        [global::System.Runtime.InteropServices.Out] byte[] o, global::System.UIntPtr cap, out uint len);
+'''
+        # Use a unique generated prefix for every local to avoid parameter collisions.
+        mode=alias+"_mode"
+        guard=f'''
+        // blood-anything: bounded verified dispatch; retain original otherwise.
+        var {mode} = global::System.Environment.GetEnvironmentVariable("BLOOD_ANYTHING_MODE");
+        if (({mode} == null || global::System.String.Equals({mode}, "blood", global::System.StringComparison.OrdinalIgnoreCase)) && ({cond})) {{
+            var {alias}_n = global::System.Text.Encoding.UTF8.GetBytes("{symbol}");
+            var {alias}_a = global::System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new long[] {{ {args} }});
+            var {alias}_o = new byte[64];
+            if ({alias}_enter() != 0) throw new global::System.InvalidOperationException("Blood thread registration failed");
+            uint {alias}_len;
+            int {alias}_rc, {alias}_t;
+            try {{
+                {alias}_rc = {alias}_call({alias}_n, (global::System.UIntPtr){alias}_n.Length, {alias}_a, (global::System.UIntPtr){alias}_a.Length,
+                    {alias}_o, (global::System.UIntPtr){alias}_o.Length, out {alias}_len);
+                {alias}_t = {alias}_trap();
+            }} finally {{ {alias}_leave(); }}
+            if ({alias}_rc != 0 || {alias}_t != 0 || {alias}_len > {alias}_o.Length) throw new global::System.InvalidOperationException("Blood ABI call failed");
+            return global::System.Text.Json.JsonSerializer.Deserialize<{"bool" if boolean else "long"}>(new global::System.ReadOnlySpan<byte>({alias}_o, 0, (int){alias}_len));
+        }}
+'''
+        return [(fn.native_class_offset,declarations.replace("\n",newline)),(fn.insertion_offset,guard.replace("\n",newline))]
+    raise Refusal("unsupported native guarded integration")
+
+
 def guard_edits(text, fn, plan, wrapper):
+    if plan.get("lang") in NATIVE_PROFILES:
+        return native_guard_edits(text,fn,plan,wrapper)
     if plan.get("lang") in ("typescript", "javascript"):
         return script_guard_edits(text, fn, plan, wrapper)
     lines = text.splitlines(keepends=True)
@@ -1178,7 +1380,7 @@ def compose_guards(original, entries):
         edits.extend(guard_edits(text, fn, plan, wrapper))
     # Every offset refers to the same original document. Inserting in reverse
     # order prevents earlier inserts (including ESM imports) from shifting it.
-    for offset, insertion in sorted(edits, key=lambda e: e[0], reverse=True):
+    for offset, insertion in sorted(dict.fromkeys(edits), key=lambda e: e[0], reverse=True):
         text = text[:offset] + insertion + text[offset:]
     if entries[0][0]["lang"] == "python":
         ast.parse(text)
@@ -1204,6 +1406,23 @@ def apply_guard_group(root, entries, original, verify_cmd, timeout):
         require(not safe_path(root, f".blood-anything/units/{slug}/lift-backup.json").exists(), "existing rollback backup must be resolved first")
     require(source.read_bytes() == original, "source changed since preview")
     next_bytes = compose_guards(original, entries)
+    # Real staged units have a registered configuration. Retain exact pre-apply
+    # hashes so the verification command cannot silently substitute artifacts.
+    evidence={}
+    for p,_,wrapper in entries:
+        cfg_path=safe_path(root,f'.blood-anything/units/{p["unit_slug"]}/unit.json')
+        if cfg_path.is_file():
+            cfg=json.loads(cfg_path.read_text(encoding="utf-8"))
+            require(isinstance(cfg.get("wrapper_file"),str) and Path(cfg["wrapper_file"]).as_posix()==wrapper and isinstance(cfg.get("bridge_artifact"),str),
+                    "staged bridge configuration changed before cut-over")
+            for path in (cfg_path,safe_path(root,wrapper),safe_path(root,cfg["bridge_artifact"]),
+                         safe_path(root,f'blood/{p["unit_slug"]}/port.blood')):
+                require(path.is_file() and path.stat().st_size<=134217728,"missing or oversized staged evidence")
+                evidence[path]=sha(path.read_bytes())
+        if p.get("lang")=="go":
+            module=safe_path(root,"go.mod")
+            require(module.is_file(),"Go module disappeared before cut-over")
+            evidence[module]=sha(module.read_bytes())
     mode = source.stat().st_mode & 0o777
     payload = {"source_file": plan["source_file"], "original": original.decode("utf-8"),
                "before_sha256": sha(original), "after_sha256": sha(next_bytes),
@@ -1220,6 +1439,10 @@ def apply_guard_group(root, entries, original, verify_cmd, timeout):
                               env={**os.environ, "BLOOD_ANYTHING_MODE": "blood"})
         require(proc.returncode == 0, f"post-cut-over verification failed: {proc.stderr[-2000:]}")
         require(source.read_bytes() == next_bytes, "verification command edited source")
+        for path,digest in evidence.items():
+            checked_path=safe_path(root,path.relative_to(root))
+            require(checked_path.is_file() and checked_path.stat().st_size<=134217728 and sha(checked_path.read_bytes())==digest,
+                    "verification command modified staged evidence")
     except BaseException:
         if source.read_bytes() == next_bytes:
             atomic_write(source, original, mode)
@@ -1394,9 +1617,10 @@ internal static class BAOracleDriver {{
 </Project>
 ''',encoding="utf-8")
     (folder/"NuGet.Config").write_text('<?xml version="1.0"?><configuration><packageSources><clear /></packageSources></configuration>\n',encoding="utf-8")
-    env={**os.environ,"DOTNET_CLI_TELEMETRY_OPTOUT":"1","DOTNET_NOLOGO":"1","DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE":"true"}
+    env={**os.environ,"DOTNET_CLI_TELEMETRY_OPTOUT":"1","DOTNET_NOLOGO":"1","DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE":"true",
+         "MSBUILDDISABLENODEREUSE":"1","DOTNET_CLI_USE_MSBUILD_SERVER":"0"}
     isolated=["-p:ImportDirectoryBuildProps=false","-p:ImportDirectoryBuildTargets=false",
-              "-p:ImportDirectoryPackagesProps=false"]
+              "-p:ImportDirectoryPackagesProps=false","-p:UseSharedCompilation=false"]
     native_compiler(["dotnet","restore","oracle.csproj","--configfile","NuGet.Config","-p:NuGetAudit=false",*isolated],folder,timeout,env)
     native_compiler(["dotnet","build","oracle.csproj","--no-restore","-c","Release","-o","out",*isolated],folder,timeout,env)
     shutil.rmtree(folder/"obj",ignore_errors=True)
@@ -1481,7 +1705,7 @@ def native_contract(plan,fn,oracle):
 
 def execute(binary, root, plan, fn, original, *, apply=False, verify_cmd=(), iterations=100, timeout=300, resume=False):
     require(1 <= iterations <= 100_000, "fuzz iterations must be 1–100000")
-    require(not apply or plan.get("automatic_apply_supported",True), "native automatic cut-over is not yet supported; use --verify")
+    require(not apply or plan.get("automatic_apply_supported",True), "native cut-over integration requirements are not met; use --verify or provide a root Go module")
     require(not apply or verify_cmd, "apply requires a post-edit verification command after --")
     require(not apply or iterations >= 100, "apply requires at least 100 fuzz iterations")
     slug = plan["unit_slug"]
@@ -1599,6 +1823,7 @@ def execute(binary, root, plan, fn, original, *, apply=False, verify_cmd=(), ite
               "automatic_apply_supported":plan.get("automatic_apply_supported",True)}
     if oracle is not None:
         result["oracle_manifest"] = (state/"autoport-oracle.json").relative_to(root).as_posix()
+        result["native_integration"]=plan["native_integration"]
     if apply:
         require(sha(port_file.read_bytes()) == plan["generated_sha256"], "port changed before cut-over")
         result.update(apply_guard(root, plan, fn, original, wrapper, verify_cmd, timeout))
@@ -1649,7 +1874,8 @@ def autoport_capabilities():
             *[{"id":NATIVE_PROFILES[lang],"language":lang,"extensions":[ext for ext,l in NATIVE_EXTENSIONS.items() if l==lang],
              "target":"native","runtime":runtime,"signature":signature,
              "features":["integer arithmetic","integer comparisons","boolean logic","braced if/else","explicit returns"],
-             **shared,"outside_domain":"not cut over; legacy source unchanged","automatic_apply_supported":False,
+             **shared,"automatic_apply_supported":True,
+             "apply_requirements":"Root go.mod and cgo" if lang=="go" else "Host link/load path and explicit verification command",
              "oracle":"compiled isolated original-function snapshot"}
              for lang,runtime,signature in [
                  ("go","Go 1.18+","exported int64 parameters; int64 or bool result"),
@@ -1732,7 +1958,7 @@ def project_candidates(root, file_limit=500, unit_limit=1000):
                     slug = plan["unit_slug"]
                     state = safe_path(root, f".blood-anything/units/{slug}")
                     pkg = safe_path(root, f"blood/{slug}")
-                    item.update({k: plan[k] for k in ("unit_id","unit_slug","domain","profile","source_sha256","automatic_apply_supported")})
+                    item.update({k: plan[k] for k in ("unit_id","unit_slug","domain","profile","source_sha256","automatic_apply_supported","native_integration")})
                     if state.exists() or pkg.exists():
                         item.update(status="existing_state", reason="review or resume explicitly with single-unit auto-port")
                     else:
@@ -1765,9 +1991,15 @@ def project_stage(binary, root, report, limit, iterations, timeout):
             results.append({**item, "status": result["status"],
                             "gate_cases": result["gate"]["cases_matched"],
                             "fuzz_iterations": result["fuzz"]["iterations"],
-                            "receipt_current": result["audit"]["receipt_current"]})
+                            "receipt_current": result["audit"]["receipt_current"],
+                            "source_modified": result.get("source_modified",False),
+                            **({"oracle_manifest":result["oracle_manifest"]} if "oracle_manifest" in result else {})})
         except (Refusal, OSError, SyntaxError, ValueError, KeyError, subprocess.SubprocessError, RecursionError) as exc:
-            results.append({**item, "status":"failed", "reason":str(exc)})
+            try:
+                changed=sha(project_file(root,item["source_file"]).read_bytes())!=item["source_sha256"]
+            except (Refusal,OSError):
+                changed=True
+            results.append({**item, "status":"failed", "reason":str(exc),"source_modified":changed})
     return results
 
 
@@ -1842,7 +2074,7 @@ def require_resumable(root, plan):
 
 def apply_file(binary, root, entries, original, verify_cmd, iterations, timeout):
     require(entries, "no eligible functions in file")
-    require(all(p.get("automatic_apply_supported",True) for p,_ in entries), "file contains native verify-only ports")
+    require(all(p.get("automatic_apply_supported",True) for p,_ in entries), "file contains native ports with unmet integration requirements")
     require(verify_cmd and iterations >= 100, "file apply requires at least 100 fuzz iterations and a verification command")
     require_file_unlifted(root, entries[0][0]["source_file"])
     for plan, _ in entries:
@@ -1923,7 +2155,7 @@ def project_apply(binary, root, report, limit, verify_cmd, iterations, timeout):
             if len(entries) > remaining:
                 skipped.append({"source_file": relative, "reason": "whole file exceeds remaining unit budget", "units": len(entries)})
                 continue
-            require(all(p.get("automatic_apply_supported",True) for p,_ in entries), "file contains native verify-only ports; use --verify")
+            require(all(p.get("automatic_apply_supported",True) for p,_ in entries), "file contains native ports with unmet integration requirements; use --verify")
             require_file_unlifted(root, relative)
             for plan, _ in entries:
                 require_resumable(root, plan)
@@ -1988,7 +2220,7 @@ def recovery_inventory(root, limit):
             for slug in members:
                 unit_marker = safe_path(root, f".blood-anything/units/{slug}/autoport.json")
                 metadata = json.loads(unit_marker.read_text(encoding="utf-8"))
-                require(metadata.get("profile") in (PROFILE, TS_PROFILE, JS_PROFILE)
+                require(metadata.get("profile") in (PROFILE, TS_PROFILE, JS_PROFILE, *NATIVE_PROFILES.values())
                         and metadata.get("schema_version") == VERSION
                         and metadata.get("source_sha256") == backup["before_sha256"]
                         and metadata.get("unit_id", "").startswith(row["source_file"] + "::")
@@ -2118,7 +2350,8 @@ def project_main(argv):
             failures = sum(r["status"] == "failed" for r in results)
             report.update(status="partial" if failures else ("verified" if results else "nothing_to_verify"),
                           attempted=len(results), verified=len(results)-failures, failed=failures,
-                          results=results, eligible_remaining=max(0,counts["eligible"]-len(results)))
+                          results=results, source_modified=any(r["source_modified"] for r in results),
+                          eligible_remaining=max(0,counts["eligible"]-len(results)))
         # "applied" means selected supported units, never complete project coverage.
         report["coverage"]["refused_candidates"] = report["counts"]["refused"]
         report["coverage"]["complete_automatic_port_claim"] = False

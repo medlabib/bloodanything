@@ -694,11 +694,78 @@ class NativeFrontendTests(unittest.TestCase):
         for row in report["candidates"]:
             self.assertEqual(row["status"],"eligible",row)
             plan,fn,data=autoport.inspect(root,row["source_file"],row["symbol"])
-            self.assertFalse(plan["automatic_apply_supported"])
+            self.assertTrue(plan["automatic_apply_supported"])
             self.assertEqual(plan["target"],"native")
             self.assertEqual(plan["source_sha256"],autoport.sha(data))
             contract=autoport.native_contract(plan,fn,{"oracle_cmd":["oracle"]})
             self.assertEqual(contract["functions"][0]["return_blood_type"],plan["return_type"])
+
+    def test_go_requires_root_module_and_grouped_imports_are_unique(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve()
+            src=root/"score.go"
+            src.write_text("package scoring\nfunc Score(x int64) int64 { return x + 1 }\nfunc Valid(x int64) bool { return x >= 0 }\n")
+            plan,fn,data=autoport.inspect(root,src.name,"Score")
+            self.assertFalse(plan["automatic_apply_supported"])
+            (root/"go.mod").write_text("module example.com/score\n\ngo 1.23\n")
+            entries=[]
+            for symbol in ("Score","Valid"):
+                plan,fn,data=autoport.inspect(root,src.name,symbol)
+                self.assertTrue(plan["automatic_apply_supported"])
+                wrapper=f'blood/{plan["unit_slug"]}/ba_{plan["unit_slug"]}_cgo.go'
+                entries.append((plan,fn,wrapper))
+            guarded=autoport.compose_guards(data,entries).decode()
+            self.assertEqual(guarded.count('"encoding/json"'),1)
+            self.assertEqual(guarded.count("bounded verified dispatch"),2)
+            self.assertIn("return x + 1",guarded)
+            self.assertIn("return x >= 0",guarded)
+
+    @unittest.skipUnless(shutil.which("gcc") and shutil.which("g++"),"requires actual GCC/G++")
+    def test_generated_c_guards_compile_and_preserve_legacy_fallback(self):
+        # A deliberately distinguishable ABI stub tests code insertion and route
+        # selection only. The real Blood gate and host linking are tested in CI.
+        for lang,suffix in (("c",".c"),("cpp",".cpp")):
+            with tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp).resolve()
+                src=root/("score"+suffix)
+                src.write_text("#include <stdint.h>\nint64_t score(int64_t x) { return x + 1; }\n")
+                plan,fn,data=autoport.inspect(root,src.name,"score")
+                slug=plan["unit_slug"]
+                prefix="ba_"+slug
+                rel=f"blood/{slug}/{prefix}_host.h"
+                header=root/rel
+                header.parent.mkdir(parents=True)
+                header.write_text(f"""#include <stdint.h>
+#include <stddef.h>
+static int32_t blood_thread_enter(void) {{ return 0; }}
+static void blood_thread_leave(void) {{}}
+static int32_t blood_last_trap_code(void) {{ return 0; }}
+static int32_t {prefix}_call(const uint8_t*n,size_t nl,const uint8_t*a,size_t al,uint8_t*o,size_t cap,uint32_t*l) {{
+    if (cap<2) return 2; o[0]='7'; o[1]='7'; *l=2; return 0;
+}}
+""")
+                src.write_bytes(autoport.guarded_source(data,fn,plan,rel))
+                driver=root/("run"+suffix)
+                driver.write_text("""#include <stdint.h>
+#include <stdio.h>
+#include <errno.h>
+int64_t score(int64_t);
+int main(void) {
+    errno=17;
+    long long a=(long long)score(4);
+    if (errno!=17) return 2;
+    long long b=(long long)score(2147483648LL);
+    if (errno!=17) return 3;
+    printf("%lld %lld\n",a,b); return 0;
+}
+""")
+                # Escape the newline in the C string literal.
+                driver.write_text(driver.read_text().replace('%lld %lld\n"', '%lld %lld\\n"'))
+                exe=root/("run.exe" if os.name=="nt" else "run")
+                subprocess.run(["gcc" if lang=="c" else "g++",str(src),str(driver),"-o",str(exe)],check=True,capture_output=True)
+                for mode,expected in (("blood","77 2147483649"),("legacy","5 2147483649")):
+                    result=subprocess.run([str(exe)],env={**os.environ,"BLOOD_ANYTHING_MODE":mode},check=True,capture_output=True,text=True)
+                    self.assertEqual(result.stdout.strip(),expected)
 
     def test_reject_unsafe_native_constructs(self):
         samples={

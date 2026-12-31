@@ -38,7 +38,7 @@
 
 ## Automatic porting (experimental)
 
-Deterministic frontends cover Python, typed TypeScript, ESM JavaScript, Go, C, C++, Rust, and C# for bounded pure scalar functions. They can preview, generate, record, verify and fuzz eligible integer-input functions with integer or boolean results. Python and TypeScript/JavaScript additionally support opt-in guarded source cut-over; the five native languages currently stage verified ports with generated ABI adapters.
+Deterministic frontends cover Python, typed TypeScript, ESM JavaScript, Go, C, C++, Rust, and C# for bounded pure scalar functions. They can preview, generate, record, verify and fuzz eligible integer-input functions with integer or boolean results. All eight profiles support opt-in guarded source cut-over when their integration requirements are met. Native verification compiles an original-source oracle and exposes the required link/load paths; Go cut-over needs a root module and cgo.
 It does not translate unsupported constructs or claim arbitrary language coverage. Project previews expose supported profiles, limits, unsupported languages and manual next actions for agents.
 
 ```sh
@@ -57,7 +57,7 @@ blood-anything auto-port . math_core.py weighted_score --apply --resume -- pytho
 ```
 
 See the [automatic porting guide](docs/automatic-porting.md) and
-reproducible [Python](examples/autoport-int/) [TypeScript](examples/autoport-ts/) and [JavaScript](examples/autoport-js/) showcases, plus the [compiled native language showcase](examples/autoport-native/). Native cut-over still requires explicit integration and application testing.
+reproducible [Python](examples/autoport-int/) [TypeScript](examples/autoport-ts/) and [JavaScript](examples/autoport-js/) showcases, plus the [compiled native language showcase](examples/autoport-native/). Native cut-over requires a link-aware application verification command; no arbitrary build-system configuration is rewritten.
 
 ## What it does
 
@@ -159,7 +159,7 @@ $BIN bench examples/py-json-normalizer normalizer_py_normalize_record --iters 10
 $BIN lift examples/py-json-normalizer normalizer_py_normalize_record --dry-run
 ```
 
-A real lift requires `-- <command...>`; `rollback` restores the guarded backup without overwriting unrelated edits. Automatic lift is limited to eligible Python and TypeScript/JavaScript functions. An audit checks evidence integrity, not behavioral equivalence. A passing gate is still required before lift; receipts from earlier versions must be regenerated with the updated gate.
+A real lift requires `-- <command...>`; `rollback` restores the guarded backup without overwriting unrelated edits. Generic lift is limited to eligible Python and TypeScript/JavaScript functions. Use guarded `auto-port --apply` for all eight automatic profiles, never generic lift. An audit checks evidence integrity, not behavioral equivalence. A passing gate is still required before lift; receipts from earlier versions must be regenerated with the updated gate.
 
 Every flag is listed in [`docs/cli-reference.md`](docs/cli-reference.md).
 

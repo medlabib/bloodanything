@@ -627,7 +627,10 @@ import (
 func CallBlood(fnName string, args ...any) (json.RawMessage, error) {{
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	C.blood_thread_enter()
+	if rc := C.blood_thread_enter(); rc != 0 {{
+		return nil, fmt.Errorf("blood thread registration failed rc=%d", int(rc))
+	}}
+	defer C.blood_thread_leave()
 
 	fnBytes := []byte(fnName)
 	argsBytes, err := json.Marshal(args)
@@ -657,8 +660,14 @@ func CallBlood(fnName string, args ...any) (json.RawMessage, error) {{
 			return nil, fmt.Errorf("blood runtime trap %d: %s", int(trap), msg)
 		}}
 		if rc == 2 {{
+			if uint64(outLen) > 64 * 1024 * 1024 {{
+				return nil, errors.New("blood output exceeds size budget")
+			}}
 			capSize = int(outLen) + 64
 			continue
+		}}
+		if uint64(outLen) > uint64(len(outBuf)) {{
+			return nil, errors.New("blood output length exceeds buffer")
 		}}
 		payload := outBuf[:int(outLen)]
 		if rc == 0 {{

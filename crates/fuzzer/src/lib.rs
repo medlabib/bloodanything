@@ -13,7 +13,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use hdrhistogram::Histogram;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::Instant;
@@ -684,12 +684,14 @@ for await (const line of rl) {
         self.stdin.write_all(args_json.as_bytes())?;
         self.stdin.write_all(b"\n")?;
         self.stdin.flush()?;
-        let mut line = String::new();
-        let n = self.stdout.read_line(&mut line)?;
-        if n == 0 {
-            return Err(FuzzerError::Failed("oracle daemon exited unexpectedly".to_string()));
+        const MAX_REPLY:usize=8*1024*1024;
+        let mut line=Vec::new();
+        let n=(&mut self.stdout).take((MAX_REPLY+1) as u64).read_until(b'\n',&mut line)?;
+        if n==0 { return Err(FuzzerError::Failed("oracle daemon exited unexpectedly".into())); }
+        if n>MAX_REPLY || line.last()!=Some(&b'\n') {
+            return Err(FuzzerError::Failed("oracle daemon response exceeded size budget or lacked newline".into()));
         }
-        parse_bridge_outcome(line.as_bytes())
+        parse_bridge_outcome(&line)
     }
 }
 

@@ -301,9 +301,42 @@ oracle inventory to the receipt. Modified oracle files invalidate the audit.
 Compiler and runtime processes are trusted, not sandboxed. The Go and .NET
 oracle builds disable dependency downloads; only standard libraries are used.
 
-Native profiles are **verify-only** at present. The source remains untouched;
-the report exposes `automatic_apply_supported: false`, and automatic apply
-and generic lift refuse to remove the original bounded-domain fallback.
-Use the generated C ABI or Go cgo adapter and explicitly integrate and test
-the host's build configuration. This does not claim whole-language translation
-or automatically link arbitrary applications. See [the showcase](../examples/autoport-native/).
+### Guarded native source integration
+
+All five native profiles support explicit guarded cut-over for eligible source.
+The plan's `native_integration` reports the generated library name, artifact
+and directory; it does not pretend to understand every build system.
+
+- Go requires a root `go.mod`, an ordinary package declaration, and cgo. The
+  frontend inserts imports of the generated cgo packages; each package embeds
+  link flags. Missing module context leaves the candidate verify-only.
+- C/C++ insert the generated C ABI header and a checked scalar dispatch.
+  Compile/link with the reported library path/name and configure a trusted
+  runtime library search path.
+- Rust inserts explicit native ABI declarations; link with the reported
+  `-L native=...` directories and configure the runtime link/load path.
+- C# inserts P/Invoke declarations using the reported library name; the host
+  must configure its trusted native library resolution paths.
+
+The original function body remains reachable for arguments outside the signed
+i32 domain or when `BLOOD_ANYTHING_MODE=legacy` (or another non-Blood mode).
+The generated guard checks thread registration, trap codes, output bounds
+and scalar decoding. ABI failures fail explicitly rather than pretending a
+successful Blood call occurred. C/C++ also restore the caller's errno.
+Native host integration currently has an Ubuntu compiler-CI showcase. Other
+platforms and build configurations need their own host tests.
+
+```sh
+# In a disposable copy of examples/autoport-native:
+blood-anything auto-port-project . --verify --limit 10
+blood-anything auto-port-file . c/score.c --apply -- python3 tests/check.py c
+blood-anything auto-port-file . go/score.go --apply -- python3 tests/check.py go
+blood-anything auto-port-recover . --apply
+```
+
+The explicit verification command owns the application's build and test
+configuration. It must exercise the generated adapter in Blood mode; the
+example also exercises legacy and out-of-domain fallback. The transaction
+restores unchanged original bytes upon test or evidence failure, and refuses
+to overwrite intervening source edits. No generic lift is allowed on these
+bounded profiles. This is not arbitrary language or build-system translation.

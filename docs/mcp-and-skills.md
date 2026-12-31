@@ -81,4 +81,4 @@ Benchmark reports describe measurement scope rather than a universal speedup.
 Real lift needs an explicit verification command; unsupported native source
 integration must remain manual. See the [onboarding guide](releasing.md).
 
-For a supported pure Python integer function, start with `auto_port` in preview mode. See [automatic porting](automatic-porting.md) for the exact domain, safeguards and refusal conditions.
+For a supported pure scalar function across the eight frontend profiles, start with `auto_port` in preview mode. See [automatic porting](automatic-porting.md) for the exact domain, safeguards and refusal conditions.

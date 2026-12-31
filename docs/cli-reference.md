@@ -22,7 +22,7 @@ and retains out-of-domain legacy behavior.
 blood-anything auto-port <PROJECT_ROOT> <SOURCE_FILE> <SYMBOL> [--verify | --apply] [--resume] [--iterations 100] [--timeout 300] [-- <VERIFY_CMD...>]
 ```
 
-See [automatic porting](automatic-porting.md) for supported syntax and limitations.
+See [automatic porting](automatic-porting.md) for all eight bounded profiles, supported syntax, native link/load and Go module requirements, and limitations.
 
 ## `doctor`
 
@@ -124,7 +124,7 @@ blood-anything bench <PROJECT_ROOT> <UNIT> [--iters <N>] [--samples <N>] [--json
 
 ## `lift`
 
-Previews or replaces the bodies of verified top-level Python/native and TypeScript/JavaScript ESM/Wasm functions while retaining surrounding code, declarations, and default arguments. Unsupported shapes (including stateful methods, generators, and Go cut-over) require reviewed manual integration. Real cut-over requires a verification command and stores a local recovery backup. Its failure restores the original source.
+Previews or replaces the bodies of verified top-level Python/native and TypeScript/JavaScript ESM/Wasm functions while retaining surrounding code, declarations, and default arguments. Unsupported shapes (including stateful methods, generators, and native generic lift) require reviewed manual integration or the separate guarded automatic-port workflow. Real cut-over requires a verification command and stores a local recovery backup. Its failure restores the original source.
 
 ```sh
 blood-anything lift <PROJECT_ROOT> <UNIT> --dry-run

@@ -1121,7 +1121,7 @@ fn tool_definitions() -> Vec<Value> {
     unit_props["unit_slug"] = json!({ "type": "string", "description": "Migrated unit slug." });
 
     vec![
-        json!({"name":"auto_port_project","description":"Scan a bounded project for supported Python, typed TypeScript and ESM JavaScript automatic ports without importing code. Explicit verify stages eligible new units sequentially. Explicit apply verifies and cuts over whole source files within the unit limit using per-file transactions, requires verify_cmd and reports rollback anchors and partial failures.",
+        json!({"name":"auto_port_project","description":"Scan a bounded project for eight supported language profiles (Python, TypeScript, JavaScript, Go, C, C++, Rust, C#) without importing code or compiling native inputs. Explicit verify stages eligible new units sequentially. Explicit apply verifies and cuts over whole source files within the unit limit using per-file transactions, requires verify_cmd and reports rollback anchors and partial failures.",
             "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"verify":{"type":"boolean","default":false},"apply":{"type":"boolean","default":false},
                 "verify_cmd":{"type":"array","minItems":1,"items":{"type":"string"}},"limit":{"type":"integer","minimum":1,"maximum":100},"iterations":{"type":"integer","minimum":1,"maximum":100000}},
                 "required":["project_root"]}}),
@@ -1134,7 +1134,7 @@ fn tool_definitions() -> Vec<Value> {
                 "mode":{"type":"string","enum":["preview","apply"],"default":"preview"},"limit":{"type":"integer","minimum":1,"maximum":100},
                 "iterations":{"type":"integer","minimum":1,"maximum":100000},"verify_cmd":{"type":"array","minItems":1,"items":{"type":"string"}}},
                 "required":["project_root","source_file"]}}),
-        json!({"name":"auto_port","description":"Automatically translate an eligible pure Python int, typed TypeScript number or ESM JavaScript integer function into Blood. Preview is read-only. Verify records real legacy behavior, gates and fuzzes; apply requires a trusted verify_cmd and keeps legacy fallback outside the signed-i32 profile. Unsupported code is refused.",
+        json!({"name":"auto_port","description":"Automatically translate an eligible pure scalar function from Python, TypeScript, JavaScript, Go, C, C++, Rust or C# into Blood. Preview is read-only. Verify records real legacy behavior, gates and fuzzes; apply requires a trusted verify_cmd and keeps legacy fallback outside the signed-i32 profile. Native profiles expose link/load requirements; Go requires a root module with cgo. Unsupported code is refused.",
             "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"source_file":{"type":"string"},"symbol":{"type":"string"},
                 "mode":{"type":"string","enum":["preview","verify","apply"],"default":"preview"},"resume":{"type":"boolean"},
                 "iterations":{"type":"integer","minimum":1,"maximum":100000},"verify_cmd":{"type":"array","minItems":1,"items":{"type":"string"}}},

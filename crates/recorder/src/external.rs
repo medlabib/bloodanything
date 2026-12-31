@@ -2,7 +2,7 @@
 use super::RecorderError;
 use blood_anything_core::{CanonicalValue,CaseSource,RecordedCase,RecordedOutcome,UnitConfig};
 use serde_json::Value;
-use std::{io::{BufRead,BufReader,Write},path::Path,process::{Child,ChildStdin,ChildStdout,Command,Stdio}};
+use std::{io::{BufRead,BufReader,Read,Write},path::Path,process::{Child,ChildStdin,ChildStdout,Command,Stdio}};
 
 pub fn parse_outcome(value: &Value) -> Result<RecordedOutcome,RecorderError> {
     match value.get("status").and_then(Value::as_str) {
@@ -31,9 +31,14 @@ impl ExternalOracle {
         serde_json::to_writer(&mut self.stdin,&args)?;
         self.stdin.write_all(b"\n")?;
         self.stdin.flush()?;
-        let mut line=String::new();
-        if self.stdout.read_line(&mut line)?==0 {return Err(RecorderError::Failed("oracle exited before replying".into()));}
-        parse_outcome(&serde_json::from_str(&line)?)
+        const MAX_REPLY:usize=8*1024*1024;
+        let mut line=Vec::new();
+        let size=(&mut self.stdout).take((MAX_REPLY+1) as u64).read_until(b'\n',&mut line)?;
+        if size==0 {return Err(RecorderError::Failed("oracle exited before replying".into()));}
+        if size>MAX_REPLY || line.last()!=Some(&b'\n') {
+            return Err(RecorderError::Failed("oracle response exceeded size budget or was not newline-terminated".into()));
+        }
+        parse_outcome(&serde_json::from_slice(&line)?)
     }
 }
 impl Drop for ExternalOracle {fn drop(&mut self){let _=self.child.kill();let _=self.child.wait();}}

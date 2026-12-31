@@ -85,7 +85,7 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
         } else if !fuzz_current {
             ("verified","fuzz","current receipt; collect differential fuzz evidence")
         } else if autoport && cfg.as_ref().is_some_and(|u|u.oracle_cmd.is_some()) {
-            ("autoport_verified_native","bench","compiled oracle evidence is current; native guarded source integration requires review")
+            ("autoport_verified_native","auto_port","compiled oracle evidence is current; preview native integration requirements and use guarded apply with a link-aware verification command")
         } else if autoport {
             ("autoport_ready","auto_port","current gate and fuzz; use guarded apply with resume and an explicit verification command, never generic lift")
         } else if !bench_current {

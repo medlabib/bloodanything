@@ -109,7 +109,7 @@ enum Commands {
         #[arg(last=true)]
         verify_cmd: Vec<String>,
     },
-    /// Deterministically port a supported Python, TypeScript or JavaScript integer function; defaults to read-only preview
+    /// Deterministically port a supported scalar function across eight language profiles; defaults to read-only preview
     AutoPort {
         project_root: PathBuf,
         source_file: String,

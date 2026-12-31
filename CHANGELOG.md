@@ -2,10 +2,17 @@
 
 ## Unreleased — deterministic automatic porting
 
+- P23: Add guarded Go/cgo, C/C++, Rust and C# native caller integration,
+  per-file application/recovery, explicit host link/load metadata, and
+  real grouped native host-build checks. Preserve legacy fallback, check ABI
+  lengths and traps, bound oracle response sizes and verify staged artifacts
+  remain unchanged during post-cut-over tests. Report candidate source drift
+  explicitly in project verification.
+
 - P21/P22: Add closed Go, C, C++, Rust and C# integer frontends, real isolated
   native compiler oracles, eight-profile capability discovery, evidence-bound
   native oracle fingerprints, and a ten-function mixed native showcase.
-  Native source cut-over remains deliberately explicit/manual.
+  This initial staging phase preceded opt-in guarded native cut-over.
 
 - P20 security: Remove permissive HTTP CORS, block browser origins/DNS rebinding,
   require opt-in bearer authentication for non-loopback binds, validate task
@@ -62,9 +69,9 @@
 
 ### Compatibility
 
-Regenerate gate receipts before trusting old migrations. Automatic lift is
-limited to supported Python and TypeScript/JavaScript functions; native
-adapter integration is manual. Blood remains pre-alpha, and packaged host
+Regenerate gate receipts before trusting old migrations. Generic lift remains
+limited to supported Python and TypeScript/JavaScript functions. Guarded
+automatic apply supports eight bounded profiles with explicit integration requirements. Blood remains pre-alpha, and packaged host
 binaries do not include the Blood compiler. The release workflow builds host
 archives, not cross-platform guarantees for every compiler bridge or example.
 

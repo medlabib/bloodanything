@@ -466,7 +466,11 @@ fn native_oracle_fingerprint(root:&Path,unit:&UnitConfig,entry:&LockedUnit)->Res
         let v:serde_json::Value=serde_json::from_slice(&fs::read(&marker).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
         matches!(v["profile"].as_str(),Some("go-int32-v1"|"c-int32-v1"|"cpp-int32-v1"|"rust-int32-v1"|"csharp-int32-v1"))
     } else {false};
-    if !native_marker && !manifest.exists() {return Ok(None);}
+    let port=blood_pkg_dir(root,&unit.slug).join("port.blood");
+    guarded(&port)?;
+    let native_header=fs::read_to_string(&port).is_ok_and(|s|["Go","C","C++","Rust","C#"].iter()
+        .any(|label|s.starts_with(&format!("// Deterministically lowered from {label} source;"))));
+    if !native_marker && !native_header && !manifest.exists() {return Ok(None);}
     if !native_marker || !manifest.is_file() {return Err("missing automatic native oracle marker or manifest".into());}
     let v:serde_json::Value=serde_json::from_slice(&fs::read(&manifest).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
     if v["schema_version"].as_u64()!=Some(1) || v["unit_id"].as_str()!=Some(unit.unit_id.as_str())
