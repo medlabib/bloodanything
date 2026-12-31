@@ -23,7 +23,7 @@ use blood_anything_core::{
     BridgeTarget, SourceLang, load_unit_config, read_to_string, sha256_bytes, tasks_dir,
     write_atomic,
 };
-use blood_anything_fuzzer::{run_bench, run_fuzz, run_lift};
+use blood_anything_fuzzer::{run_bench, run_fuzz, run_lift, run_rollback};
 use blood_anything_gate::{audit_unit, run_gate};
 use blood_anything_recorder::{RecordOptions, record_unit};
 use blood_anything_toolchain::{BloodToolchain, missing_toolchain_matrix};
@@ -688,7 +688,8 @@ impl McpServerState {
             "lift" => {
                 let slug = req_str(args, "unit_slug")?;
                 let dry_run = args.get("dry_run").and_then(|v| v.as_bool()).unwrap_or(true);
-                let res = run_lift(&root, slug, None, dry_run).map_err(|e| e.to_string())?;
+                let verify_cmd = args.get("verify_cmd").map(|v| serde_json::from_value::<Vec<String>>(v.clone())).transpose().map_err(|e| e.to_string())?;
+                let res = run_lift(&root, slug, verify_cmd.as_deref(), dry_run).map_err(|e| e.to_string())?;
                 Ok((
                     json!({
                         "resultType": "complete",
@@ -697,6 +698,12 @@ impl McpServerState {
                     }),
                     None,
                 ))
+            }
+            "rollback" => {
+                let slug = req_str(args, "unit_slug")?;
+                let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(true);
+                let res = run_rollback(&root, slug, dry_run).map_err(|e| e.to_string())?;
+                Ok((json!({"resultType":"complete","content":[{"type":"text","text":format!("Rollback `{slug}`: {res}")}],"structuredContent":res}),None))
             }
             "cockpit" => {
                 let unit_slug = args.get("unit_slug").and_then(|v| v.as_str()).unwrap_or("");
@@ -1040,18 +1047,21 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "lift",
-            "description": "Lift verified unit (remove legacy path once GateReceipt passes & fallback==0%).",
+            "description": "Preview or apply a syntax-aware cut-over. Actual lift requires verify_cmd and creates a rollback backup.",
             "inputSchema": {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
                 "type": "object",
                 "properties": {
                     "project_root": { "type": "string" },
                     "unit_slug": { "type": "string" },
-                    "dry_run": { "type": "boolean" }
+                    "dry_run": { "type": "boolean", "default": true },
+                    "verify_cmd": { "type":"array", "items":{"type":"string"}, "minItems":1 }
                 },
                 "required": ["project_root", "unit_slug"]
             }
         }),
+        json!({"name":"rollback","description":"Preview or restore a lifted source file; refuses to overwrite later edits.",
+            "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"unit_slug":{"type":"string"},"dry_run":{"type":"boolean","default":true}},"required":["project_root","unit_slug"]}}),
         json!({
             "name": "cockpit",
             "description": "Open the interactive blood-anything Migration Cockpit UI.",
@@ -1298,6 +1308,6 @@ mod tests {
             .handle_rpc(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .await
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 10);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 11);
     }
 }

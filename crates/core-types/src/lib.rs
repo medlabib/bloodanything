@@ -765,7 +765,14 @@ pub struct ShrunkCounterexample {
     pub bt1_token: Option<String>,
 }
 
+pub fn validate_unit_slug(slug: &str) -> Result<(), CoreError> {
+    if !slug.is_empty() && slug.len() <= 240 && slug.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') {
+        Ok(())
+    } else { Err(CoreError::InvalidPath(format!("invalid unit slug: {slug}"))) }
+}
+
 pub fn load_unit_config(project_root: &Path, unit_slug: &str) -> Result<UnitConfig, CoreError> {
+    validate_unit_slug(unit_slug)?;
     let p = unit_dir(project_root, unit_slug).join("unit.json");
     if !p.exists() {
         return Err(CoreError::UnitNotFound(unit_slug.to_string()));
@@ -778,6 +785,7 @@ pub fn load_unit_config(project_root: &Path, unit_slug: &str) -> Result<UnitConf
 }
 
 pub fn save_unit_config(project_root: &Path, cfg: &UnitConfig) -> Result<(), CoreError> {
+    validate_unit_slug(&cfg.slug)?;
     let p = unit_dir(project_root, &cfg.slug).join("unit.json");
     let s = serde_json::to_string_pretty(cfg).map_err(|source| CoreError::Json {
         context: p.display().to_string(),

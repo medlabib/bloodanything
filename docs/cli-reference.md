@@ -92,11 +92,15 @@ blood-anything bench <PROJECT_ROOT> <UNIT> [--iters <N>] [--samples <N>] [--json
 
 ## `lift`
 
-Replaces legacy function bodies once a passing `GateReceipt` exists with `fallback_rate == 0` and `shadow_mismatches == 0`. For TypeScript and JavaScript, it writes synchronous `export function` wrappers calling `callBloodSync` when `!func.is_async` and splices target line ranges so sibling code stays untouched. Checks current locked evidence and the receipt fingerprint before even a dry run. Older receipts require re-gating. Rolls back the source file atomically if the verify command fails or cannot start. Review source changes and run a verification command before production cut-over.
+Previews or replaces the bodies of verified top-level Python/native and TypeScript/JavaScript ESM/Wasm functions while retaining surrounding code, declarations, and default arguments. Unsupported shapes (including stateful methods, generators, and Go cut-over) require reviewed manual integration. Real cut-over requires a verification command and stores a local recovery backup. Its failure restores the original source.
 
 ```sh
-blood-anything lift <PROJECT_ROOT> <UNIT> [--dry-run] [--json] [-- <VERIFY_CMD...>]
+blood-anything lift <PROJECT_ROOT> <UNIT> --dry-run
+blood-anything lift <PROJECT_ROOT> <UNIT> -- <VERIFY_CMD...>
+blood-anything rollback <PROJECT_ROOT> <UNIT> [--dry-run]
 ```
+
+Rollback refuses to overwrite a source file edited since lift. Only the target source file is restored; a verification command must not mutate unrelated project files. Backup files are ignored by git.
 
 ## `mcp`
 

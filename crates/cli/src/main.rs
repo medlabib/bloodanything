@@ -5,7 +5,7 @@ use blood_anything_core::{
     ANALYSIS_FILE, AnalysisReport, BridgeTarget, DOCTOR_FILE, SourceLang, UnitConfig,
     save_unit_config, state_dir, write_atomic,
 };
-use blood_anything_fuzzer::{run_bench, run_fuzz, run_lift};
+use blood_anything_fuzzer::{run_bench, run_fuzz, run_lift, run_rollback};
 use blood_anything_gate::{audit_unit, run_gate};
 use blood_anything_mcp::{McpServerState, run_http, run_stdio};
 use blood_anything_recorder::{RecordOptions, record_unit};
@@ -168,6 +168,8 @@ enum Commands {
         #[arg(last = true)]
         verify_cmd: Vec<String>,
     },
+    /// Restore a lifted unit if its source has not changed since cut-over
+    Rollback { project_root: PathBuf, unit: String, #[arg(long)] dry_run: bool },
     /// Stateless MCP 2.0 (2026-07-28) server (Tasks + Apps UI + Dynamic Skills)
     Mcp {
         #[arg(long)]
@@ -453,6 +455,9 @@ async fn main() -> Result<()> {
                     println!("Lifted `{unit}`: replaced `{src}` ({cases} verified cases).");
                 }
             }
+        }
+        Commands::Rollback { project_root, unit, dry_run } => {
+            println!("{}", serde_json::to_string_pretty(&run_rollback(&project_root, &unit, dry_run)?)?);
         }
         Commands::Mcp { stdio, http } => {
             let tc = BloodToolchain::discover().ok();

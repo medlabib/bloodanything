@@ -265,6 +265,9 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+ "tree-sitter",
+ "tree-sitter-python",
+ "tree-sitter-typescript",
 ]
 
 [[package]]
