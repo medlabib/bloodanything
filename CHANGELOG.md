@@ -5,6 +5,7 @@
 - Add an AST-based pure Python integer autotranslator with overflow range analysis,
   read-only preview, deterministic corpus generation, real gate/fuzz/audit
   orchestration and explicit guarded cut-over with rollback.
+- Block unguarded lift on automatically generated bounded-domain ports; expose the guarded next action and preview hints in the migration planner.
 - Extend lowering to boolean returns, conditional return expressions and branch-refined range analysis for guarded floor division.
 - Add project-wide read-only eligibility scanning and bounded sequential staged verification with partial-failure reports.
 - Bundle the frontend in CLI and MCP; refuse unsupported code and stale evidence.

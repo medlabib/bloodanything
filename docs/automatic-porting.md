@@ -86,8 +86,11 @@ Source changes revoke the ordinary pre-cut-over gate's freshness. A
 rollback-compatible backup is written before source replacement. On test
 failure or timeout the source is restored if it still matches the inserted
 guard; intervening edits are preserved and the backup remains available.
-A successful apply preserves the original body as a fallback, so it is not
-equivalent to the unguarded legacy-removal command.
+A successful apply preserves the original body as a fallback. The generic
+legacy-removal command (`lift`, including dry-run) refuses automatically
+generated bounded-domain ports. The migration planner advertises the guarded
+workflow instead; a signature-shaped candidate is only a preview hint, not a
+static eligibility guarantee.
 
 Only trusted project code and commands should be used. Verify imports the
 legacy module and executes it, and apply executes the supplied command. Neither

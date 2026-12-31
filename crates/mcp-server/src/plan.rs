@@ -1,5 +1,5 @@
 //! Read-only migration planning. Never execute a legacy project or its compiler here.
-use blood_anything_core::{AnalysisReport, ManifestLock, Suitability, UnitConfig, ANALYSIS_FILE,
+use blood_anything_core::{AnalysisReport, ManifestLock, SourceLang, Suitability, UnitConfig, ANALYSIS_FILE,
     blood_pkg_dir, load_unit_config, sha256_file, state_dir, unit_dir, units_dir};
 use blood_anything_gate::audit_unit;
 use serde_json::{Value,json};
@@ -38,6 +38,15 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
         let read_report=|name:&str| fs::read(unit_dir(root,&slug).join(name)).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok());
         let fuzz=read_report("fuzz.json");
         let bench=read_report("bench.json");
+        let autoport_marker=unit_dir(root,&slug).join("autoport.json");
+        let autoport=autoport_marker.exists() || fs::read_to_string(blood_pkg_dir(root,&slug).join("port.blood"))
+            .is_ok_and(|s|s.starts_with("// Deterministically lowered from Python source;"));
+        let auto_preview_candidate=candidate.is_some_and(|u|u.lang==SourceLang::Python
+            && u.detected_effects.is_empty() && u.functions.len()==1
+            && u.functions.iter().all(|f| !f.is_async && !f.is_method && !f.can_throw
+                && (1..=6).contains(&f.params.len())
+                && f.params.iter().all(|p|p.blood_type=="i64")
+                && matches!(f.return_blood_type.as_str(),"i64"|"bool")));
         let current_report=|r:&Value| receipt_current && evidence.is_some() && r["receipt_evidence_sha256"].as_str()==evidence;
         let fuzz_current=fuzz.as_ref().is_some_and(|r|current_report(r) && r["divergences_found"].as_u64()==Some(0) && r["iterations"].as_u64().is_some_and(|n|n>0));
         let bench_current=bench.as_ref().is_some_and(|r|current_report(r));
@@ -46,7 +55,8 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
         } else if cfg.is_none() {
             if candidate.is_some_and(|u|matches!(u.suitability,Suitability::Blocked|Suitability::Keep)) {
                 ("review","manual_review","candidate is blocked or recommended to stay legacy")
-            } else if candidate.is_some() {("candidate","register","register an analyzed unit")}
+            } else if auto_preview_candidate {("candidate","auto_port","typed Python candidate; preview the deterministic frontend to confirm supported syntax and range proof")}
+            else if candidate.is_some() {("candidate","register","register an analyzed unit")}
             else {("invalid","manual_review","unit config is missing or invalid")}
         } else if cases==0 || !source_current {
             ("needs_record","record","record non-empty legacy behavior against current source")
@@ -58,6 +68,8 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
             ("needs_gate","gate","verify the current port and compiled artifact")
         } else if !fuzz_current {
             ("verified","fuzz","current receipt; collect differential fuzz evidence")
+        } else if autoport {
+            ("autoport_ready","auto_port","current gate and fuzz; use guarded apply with resume and an explicit verification command, never generic lift")
         } else if !bench_current {
             ("fuzzed","bench","fuzz evidence current; measure the migration before cut-over review")
         } else {
@@ -71,7 +83,10 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
         ).collect()).unwrap_or_default();
         rows.push(json!({
             "slug":slug,"symbol":config.map(|u|u.symbol.as_str()).or_else(||candidate.map(|u|u.symbol.as_str())),
+            "source_file":config.map(|u|u.source_file.as_str()).or_else(||candidate.map(|u|u.file.as_str())),
             "lang":config.map(|u|u.lang).or_else(||candidate.map(|u|u.lang)),
+            "automatic_porting":{"managed":autoport,"preview_candidate":auto_preview_candidate,
+                "marker_present":autoport_marker.exists(),"unguarded_lift_allowed":!autoport},
             "target":config.map(|u|u.target).or_else(||candidate.map(|u|u.recommended_target)),
             "suitability":candidate.map(|u|u.suitability),"score":candidate.map(|u|u.score),
             "dependency_candidates":dependencies,"batch_recommended":candidate.is_some_and(|u|u.batch_recommended),
@@ -86,6 +101,8 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
     rows.truncate(limit.clamp(1,500));
     Ok(json!({"project_root":root.display().to_string(),"analysis_available":analysis.is_some(),"unit_count":total,
         "status_counts":counts,"units":rows,"next_tool":if total==0 {"analyze"} else {"inspect_units"},
+        "automatic_porting":{"project_preview_tool":"auto_port_project","single_unit_tool":"auto_port",
+            "profile":"python-int32-v1","default_mode":"preview","automatic_apply_requires_verify_cmd":true},
         "notes":["Dependency matches are advisory, not a proven call graph.","A current gate receipt is not a field-traffic measurement."]}))
 }
 

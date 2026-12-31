@@ -170,6 +170,14 @@ fn replace_file(path: &Path, content: &str) -> Result<(),FuzzerError> {
 
 pub fn run_lift(root: &Path, slug: &str, verify_cmd: Option<&[String]>, dry_run: bool) -> Result<Value,FuzzerError> {
     let unit = load_unit_config(root, slug)?;
+    // Auto-generated ports have a bounded input contract and intentionally
+    // retain the original body outside it. Generic lift removes that guard.
+    let autoport_marker = unit_dir(root, slug).join("autoport.json");
+    let autoport_header = fs::read_to_string(blood_anything_core::blood_pkg_dir(root, slug).join("port.blood"))
+        .is_ok_and(|s| s.starts_with("// Deterministically lowered from Python source;"));
+    if autoport_marker.exists() || autoport_header {
+        return Err(fail("automatic ports require guarded auto-port --apply --resume with a verification command; generic lift would remove the input-domain fallback"));
+    }
     let lock = ManifestLock::load(root)?;
     check_receipt(root, slug, &unit, &lock).map_err(fail)?;
     let source = checked_file(root, &unit.source_file)?;
@@ -249,6 +257,19 @@ mod tests {
         let src="def work(*x):\n    return x\n";
         assert!(replacement(src,&unit(SourceLang::Python,"demo.py","blood/demo/wrapper.py",1,2)).is_err());
         assert!(replacement("def work(x):\n    return x\n",&unit(SourceLang::Python,"demo.py","blood/demo/wrapper.py",2,3)).is_err());
+    }
+    #[test] fn autoport_cannot_use_unguarded_lift() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let u = unit(SourceLang::Python,"demo.py","blood/demo/wrapper.py",1,2);
+        blood_anything_core::save_unit_config(root,&u).unwrap();
+        let marker = unit_dir(root,&u.slug).join("autoport.json");
+        write_atomic(&marker,b"{}").unwrap();
+        assert!(run_lift(root,&u.slug,None,true).unwrap_err().to_string().contains("guarded auto-port"));
+        fs::remove_file(marker).unwrap();
+        let port = blood_anything_core::blood_pkg_dir(root,&u.slug).join("port.blood");
+        write_atomic(&port,b"// Deterministically lowered from Python source; never derived from test outcomes.\n").unwrap();
+        assert!(run_lift(root,&u.slug,None,true).unwrap_err().to_string().contains("guarded auto-port"));
     }
     #[test] fn rollback_refuses_later_edits_and_restores_exact_original() {
         let tmp=tempfile::tempdir().unwrap();

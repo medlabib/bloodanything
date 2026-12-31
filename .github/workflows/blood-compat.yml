@@ -71,6 +71,12 @@ jobs:
           python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(json.dumps(r["results"], indent=2)); assert r["verified"] == 4 and r["failed"] == 0' "$RUNNER_TEMP/autoport-report.json"
           cmp "$RUNNER_TEMP/autoport/math_core.py" examples/autoport-int/math_core.py
           cmp "$RUNNER_TEMP/autoport/predicates.py" examples/autoport-int/predicates.py
+          target/release/blood-anything plan "$RUNNER_TEMP/autoport" > "$RUNNER_TEMP/autoport-plan.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); u=next(u for u in r["units"] if u["slug"]=="math_core_py_weighted_score"); assert u["status"]=="autoport_ready" and u["next_tool"]=="auto_port" and not u["automatic_porting"]["unguarded_lift_allowed"]' "$RUNNER_TEMP/autoport-plan.json"
+          if target/release/blood-anything lift "$RUNNER_TEMP/autoport" math_core_py_weighted_score --dry-run; then
+            echo "unguarded lift unexpectedly accepted a bounded autoport"
+            exit 1
+          fi
           target/release/blood-anything auto-port "$RUNNER_TEMP/autoport" math_core.py weighted_score --apply --resume --iterations 100 -- python3 check.py
           target/release/blood-anything rollback "$RUNNER_TEMP/autoport" math_core_py_weighted_score
           cmp "$RUNNER_TEMP/autoport/math_core.py" examples/autoport-int/math_core.py
