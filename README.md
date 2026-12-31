@@ -236,6 +236,13 @@ Run the stateless MCP `2026-07-28` server over stdio or HTTP:
 ./target/release/blood-anything mcp --http 127.0.0.1:8787
 ```
 
+**HTTP security:** use loopback or stdio for trusted local clients. Non-loopback
+binding requires `BLOOD_ANYTHING_HTTP_TOKEN` (at least 32 non-whitespace ASCII
+characters); clients must send `Authorization: Bearer <token>`. Use a trusted
+TLS reverse proxy for remote deployments. Requests with browser Origin headers
+or mismatched loopback Host headers are rejected. This service can execute
+trusted project code and commands; authentication is not a sandbox.
+
 It exposes `auto_port_project`, `auto_port_file`, `auto_port_recover`, `auto_port`, `doctor`, `analyze`, `plan`, `register`, `register_adapter`, `record`, `bridge`, `audit`, `gate`, `fuzz`, `bench`, `lift`, `rollback`, and `cockpit`, plus `io.modelcontextprotocol/tasks`, `ui://blood-anything/cockpit`, and `io.modelcontextprotocol/skills` with live `blood guide` cards and SHA-256 manifests. See [`docs/mcp-and-skills.md`](docs/mcp-and-skills.md).
 
 ## Documentation

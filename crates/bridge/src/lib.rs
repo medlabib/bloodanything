@@ -6,7 +6,7 @@
 use blood_anything_codegen::{adapter_for_version, blood_pkg_name, export_prefix};
 use blood_anything_core::{
     BLOOD_WORKSPACE_DIR, BridgeTarget, LockedUnit, ManifestLock, SourceLang, UnitConfig,
-    blood_pkg_dir, load_cases, load_effects, load_unit_config, save_unit_config, sha256_file,
+    blood_pkg_dir, guard_project_path, load_cases, load_effects, load_unit_config, save_unit_config, sha256_file,
     write_atomic,
 };
 use blood_anything_toolchain::{BloodToolchain, native_cdylib_filename};
@@ -59,6 +59,8 @@ pub fn scaffold_bridge(
 
     let ws_dir = project_root.join(BLOOD_WORKSPACE_DIR);
     let pkg_dir = blood_pkg_dir(project_root, unit_slug);
+    guard_project_path(project_root,&pkg_dir)?;
+    guard_project_path(project_root,&ws_dir.join("workspace.blood"))?;
     fs::create_dir_all(&pkg_dir)?;
 
     let pkg_file = pkg_dir.join("package.blood");
@@ -66,6 +68,9 @@ pub fn scaffold_bridge(
     let shim_file = pkg_dir.join("ffi_shim.blood");
     let tests_file = pkg_dir.join("port_tests.blood");
     let spec_file = pkg_dir.join("port_spec_tests.blood");
+    for path in [&pkg_file,&port_file,&shim_file,&tests_file,&spec_file] {
+        guard_project_path(project_root,path)?;
+    }
 
     let cases = load_cases(project_root, unit_slug)?;
     let effects = load_effects(project_root, unit_slug)?;
@@ -96,7 +101,10 @@ pub fn scaffold_bridge(
     for entry in fs::read_dir(&ws_dir)?.flatten() {
         let p = entry.path();
         if p.is_dir() && p.join("package.blood").exists() {
-            members.push(entry.file_name().to_string_lossy().to_string());
+            let name=entry.file_name().to_string_lossy().to_string();
+            blood_anything_core::validate_unit_slug(&name)?;
+            guard_project_path(project_root,&p.join("package.blood"))?;
+            members.push(name);
         }
     }
     members.sort();

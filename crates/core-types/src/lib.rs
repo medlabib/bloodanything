@@ -37,26 +37,47 @@ pub fn read_to_string(path: &Path) -> Result<String, CoreError> {
     })
 }
 
-pub fn write_atomic(path: &Path, content: &[u8]) -> Result<(), CoreError> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|source| CoreError::Io {
-            path: parent.display().to_string(),
-            source,
-        })?;
+/// Check a project-owned path before touching migration state. Reject symlinks
+/// below the requested root, including dangling links; the root itself may
+/// explicitly be a symlink (e.g. system temporary directories on macOS).
+pub fn guard_project_path(root: &Path, path: &Path) -> Result<(), CoreError> {
+    let relative = path.strip_prefix(root).map_err(|_| CoreError::InvalidPath(path.display().to_string()))?;
+    let mut current = root.to_path_buf();
+    for component in relative.components() {
+        let std::path::Component::Normal(name) = component else {
+            return Err(CoreError::InvalidPath(path.display().to_string()));
+        };
+        current.push(name);
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => return Err(CoreError::InvalidPath(format!("symlinked project path: {}", current.display()))),
+            Ok(_) => {},
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {},
+            Err(source) => return Err(CoreError::Io {path:current.display().to_string(),source}),
+        }
     }
-    let tmp = path.with_extension(format!(
-        "{}.tmp.{}",
-        path.extension().and_then(|e| e.to_str()).unwrap_or("dat"),
-        std::process::id()
-    ));
-    fs::write(&tmp, content).map_err(|source| CoreError::Io {
-        path: tmp.display().to_string(),
-        source,
-    })?;
-    fs::rename(&tmp, path).map_err(|source| CoreError::Io {
-        path: path.display().to_string(),
-        source,
-    })?;
+    Ok(())
+}
+
+pub fn write_atomic(path: &Path, content: &[u8]) -> Result<(), CoreError> {
+    use std::io::Write;
+    let err = |source| CoreError::Io {path:path.display().to_string(),source};
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(||Path::new("."));
+    fs::create_dir_all(parent).map_err(err)?;
+    let permissions = match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() => Some(meta.permissions()),
+        Ok(_) => return Err(CoreError::InvalidPath(format!("destination must be a regular file: {}", path.display()))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(err(e)),
+    };
+    // A randomly named, exclusively created sibling avoids attacker-provided
+    // .tmp.<pid> links and concurrent writers sharing one temporary file.
+    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(err)?;
+    temp.write_all(content).map_err(err)?;
+    if let Some(mode) = permissions {
+        temp.as_file().set_permissions(mode).map_err(err)?;
+    }
+    temp.as_file().sync_all().map_err(err)?;
+    temp.persist(path).map_err(|e|err(e.error))?;
     Ok(())
 }
 
@@ -646,6 +667,7 @@ impl Default for ManifestLock {
 impl ManifestLock {
     pub fn load(project_root: &Path) -> Result<Self, CoreError> {
         let p = manifest_lock_path(project_root);
+        guard_project_path(project_root, &p)?;
         if !p.exists() {
             return Ok(Self::default());
         }
@@ -658,6 +680,7 @@ impl ManifestLock {
 
     pub fn save(&self, project_root: &Path) -> Result<(), CoreError> {
         let p = manifest_lock_path(project_root);
+        guard_project_path(project_root, &p)?;
         let s = serde_json::to_string_pretty(self).map_err(|source| CoreError::Json {
             context: p.display().to_string(),
             source,
@@ -821,22 +844,41 @@ pub fn register_external(root: &Path, cfg: &UnitConfig) -> Result<(), CoreError>
     save_unit_config(root,cfg)
 }
 
+fn validate_config_paths(root:&Path,cfg:&UnitConfig)->Result<(),CoreError> {
+    for name in std::iter::once(cfg.source_file.as_str()).chain(cfg.wrapper_file.as_deref()).chain(cfg.bridge_artifact.as_deref()) {
+        let path=Path::new(name);
+        if name.is_empty() || path.is_absolute() || path.components().any(|c|!matches!(c,std::path::Component::Normal(_))) {
+            return Err(CoreError::InvalidPath(name.into()));
+        }
+        guard_project_path(root,&root.join(path))?;
+    }
+    Ok(())
+}
+
 pub fn load_unit_config(project_root: &Path, unit_slug: &str) -> Result<UnitConfig, CoreError> {
     validate_unit_slug(unit_slug)?;
     let p = unit_dir(project_root, unit_slug).join("unit.json");
+    guard_project_path(project_root, &p)?;
     if !p.exists() {
         return Err(CoreError::UnitNotFound(unit_slug.to_string()));
     }
     let s = read_to_string(&p)?;
-    serde_json::from_str(&s).map_err(|source| CoreError::Json {
+    let cfg: UnitConfig = serde_json::from_str(&s).map_err(|source| CoreError::Json {
         context: p.display().to_string(),
         source,
-    })
+    })?;
+    if cfg.slug != unit_slug {
+        return Err(CoreError::InvalidPath("stored unit slug does not match requested slug".into()));
+    }
+    validate_config_paths(project_root,&cfg)?;
+    Ok(cfg)
 }
 
 pub fn save_unit_config(project_root: &Path, cfg: &UnitConfig) -> Result<(), CoreError> {
     validate_unit_slug(&cfg.slug)?;
+    validate_config_paths(project_root,cfg)?;
     let p = unit_dir(project_root, &cfg.slug).join("unit.json");
+    guard_project_path(project_root, &p)?;
     let s = serde_json::to_string_pretty(cfg).map_err(|source| CoreError::Json {
         context: p.display().to_string(),
         source,
@@ -845,7 +887,9 @@ pub fn save_unit_config(project_root: &Path, cfg: &UnitConfig) -> Result<(), Cor
 }
 
 pub fn load_cases(project_root: &Path, unit_slug: &str) -> Result<Vec<RecordedCase>, CoreError> {
+    validate_unit_slug(unit_slug)?;
     let p = unit_dir(project_root, unit_slug).join("cases.jsonl");
+    guard_project_path(project_root, &p)?;
     if !p.exists() {
         return Ok(Vec::new());
     }
@@ -870,7 +914,9 @@ pub fn save_cases(
     unit_slug: &str,
     cases: &[RecordedCase],
 ) -> Result<String, CoreError> {
+    validate_unit_slug(unit_slug)?;
     let p = unit_dir(project_root, unit_slug).join("cases.jsonl");
+    guard_project_path(project_root, &p)?;
     let mut buf = String::new();
     for c in cases {
         let line = serde_json::to_string(c).map_err(|source| CoreError::Json {
@@ -885,7 +931,9 @@ pub fn save_cases(
 }
 
 pub fn load_effects(project_root: &Path, unit_slug: &str) -> Result<Vec<EffectEvent>, CoreError> {
+    validate_unit_slug(unit_slug)?;
     let p = unit_dir(project_root, unit_slug).join("effects.jsonl");
+    guard_project_path(project_root, &p)?;
     if !p.exists() {
         return Ok(Vec::new());
     }
@@ -910,7 +958,9 @@ pub fn save_effects(
     unit_slug: &str,
     effects: &[EffectEvent],
 ) -> Result<String, CoreError> {
+    validate_unit_slug(unit_slug)?;
     let p = unit_dir(project_root, unit_slug).join("effects.jsonl");
+    guard_project_path(project_root, &p)?;
     let mut buf = String::new();
     for ev in effects {
         let line = serde_json::to_string(ev).map_err(|source| CoreError::Json {
@@ -922,4 +972,45 @@ pub fn save_effects(
     }
     write_atomic(&p, buf.as_bytes())?;
     Ok(sha256_bytes(buf.as_bytes()))
+}
+
+
+#[cfg(test)]
+mod path_security_tests {
+    use super::*;
+    #[test]
+    fn rejects_traversal_in_case_and_effect_helpers() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(load_cases(root.path(), "../other").is_err());
+        assert!(save_cases(root.path(), "../other", &[]).is_err());
+        assert!(load_effects(root.path(), "../other").is_err());
+        assert!(save_effects(root.path(), "../other", &[]).is_err());
+    }
+    #[test]
+    fn atomic_replace_preserves_contents_and_ignores_predictable_temp_name() {
+        let root = tempfile::tempdir().unwrap();
+        let p = root.path().join("state.json");
+        let decoy = p.with_extension(format!("json.tmp.{}",std::process::id()));
+        fs::write(&decoy,b"untouched").unwrap();
+        write_atomic(&p,b"first").unwrap();
+        write_atomic(&p,b"second").unwrap();
+        assert_eq!(fs::read(&p).unwrap(),b"second");
+        assert_eq!(fs::read(&decoy).unwrap(),b"untouched");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn rejects_linked_migration_state_and_destination() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("target");
+        fs::write(&target,b"keep").unwrap();
+        symlink(&target,root.path().join("dest")).unwrap();
+        assert!(write_atomic(&root.path().join("dest"), b"bad").is_err());
+        symlink(outside.path(),root.path().join(STATE_DIR)).unwrap();
+        assert!(ManifestLock::load(root.path()).is_err());
+        assert!(ManifestLock::default().save(root.path()).is_err());
+        assert!(save_cases(root.path(),"unit",&[]).is_err());
+        assert_eq!(fs::read(target).unwrap(),b"keep");
+    }
 }

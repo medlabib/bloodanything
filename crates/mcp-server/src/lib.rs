@@ -24,7 +24,7 @@ pub use autoport::autoport_command;
 pub use plan::plan_project;
 use blood_anything_bridge::scaffold_bridge;
 use blood_anything_core::{
-    BridgeTarget, SourceLang, read_to_string, sha256_bytes, tasks_dir,
+    BridgeTarget, SourceLang, guard_project_path, read_to_string, sha256_bytes, tasks_dir,
     write_atomic,
 };
 use blood_anything_fuzzer::{run_bench, run_fuzz, run_lift, run_rollback};
@@ -39,7 +39,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio_util::sync::CancellationToken;
-use tower_http::cors::CorsLayer;
+
 use uuid::Uuid;
 
 pub const MCP_PROTOCOL_VERSION: &str = "2026-07-28";
@@ -1033,20 +1033,80 @@ pub async fn run_stdio(state: McpServerState) -> std::io::Result<()> {
     Ok(())
 }
 
+#[derive(Clone)]
+struct HttpPolicy {
+    loopback: bool,
+    token: Option<String>,
+}
+
+impl HttpPolicy {
+    fn new(addr: SocketAddr, token: Option<String>) -> std::io::Result<Self> {
+        let loopback = addr.ip().is_loopback();
+        if token.as_ref().is_some_and(|s| s.len() < 32 || !s.bytes().all(|b| b.is_ascii_graphic())) {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput,
+                "BLOOD_ANYTHING_HTTP_TOKEN must contain at least 32 non-whitespace ASCII characters"));
+        }
+        if !loopback && token.is_none() {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied,
+                "non-loopback HTTP requires BLOOD_ANYTHING_HTTP_TOKEN and a trusted TLS proxy"));
+        }
+        Ok(Self {loopback, token})
+    }
+    fn check(&self, headers: &HeaderMap) -> Result<(), StatusCode> {
+        // This is a privileged local execution service, not a browser API.
+        // Reject cross-origin browsers and DNS rebinding (untrusted Host).
+        if headers.contains_key(axum::http::header::ORIGIN) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        if self.loopback {
+            let mut hosts = headers.get_all(axum::http::header::HOST).iter();
+            let host = hosts.next().and_then(|v|v.to_str().ok())
+                .and_then(|v|v.parse::<axum::http::uri::Authority>().ok());
+            if hosts.next().is_some() || !host.as_ref().is_some_and(|h| {
+                let name = h.host().trim_matches(|c|c=='[' || c==']');
+                name.eq_ignore_ascii_case("localhost") || name.parse::<std::net::IpAddr>().is_ok_and(|ip|ip.is_loopback())
+            }) {
+                return Err(StatusCode::FORBIDDEN);
+            }
+        }
+        if let Some(token) = &self.token {
+            let mut values = headers.get_all(axum::http::header::AUTHORIZATION).iter();
+            let supplied = values.next().and_then(|v|v.to_str().ok()).and_then(|v|v.strip_prefix("Bearer "));
+            if values.next().is_some() || !supplied.is_some_and(|s| fixed_time_equal(s.as_bytes(),token.as_bytes())) {
+                return Err(StatusCode::UNAUTHORIZED);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn fixed_time_equal(a: &[u8], b: &[u8]) -> bool {
+    if a.len()!=b.len() {return false;}
+    a.iter().zip(b).fold(0u8, |diff,(x,y)|diff|(*x^*y))==0
+}
+
 pub async fn run_http(state: McpServerState, addr: SocketAddr) -> std::io::Result<()> {
+    let token = match std::env::var("BLOOD_ANYTHING_HTTP_TOKEN") {
+        Ok(t) => Some(t),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(_) => return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput,"invalid HTTP token encoding")),
+    };
+    let policy = HttpPolicy::new(addr, token)?;
     let app = Router::new()
         .route("/mcp", post(http_mcp_handler))
-        .layer(CorsLayer::permissive())
-        .with_state(state);
+        .with_state((state, policy));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await
 }
 
 async fn http_mcp_handler(
-    State(state): State<McpServerState>,
-    _headers: HeaderMap,
+    State((state, policy)): State<(McpServerState,HttpPolicy)>,
+    headers: HeaderMap,
     Json(payload): Json<Value>,
 ) -> impl IntoResponse {
+    if let Err(status)=policy.check(&headers) {
+        return (status,Json(json!({"error":"HTTP access denied"})));
+    }
     match state.handle_rpc(payload).await {
         Some(resp) => (StatusCode::OK, Json(resp)),
         None => (StatusCode::ACCEPTED, Json(json!({}))),
@@ -1323,17 +1383,36 @@ fn save_task_index(idx: &HashMap<String, String>) {
     }
 }
 
+fn valid_task_id(id:&str) -> bool {
+    id.strip_prefix("ba_task_").is_some_and(|s|s.len()==32 && s.bytes().all(|b|b.is_ascii_hexdigit()))
+}
+
+fn task_file(root:&Path,id:&str)->Result<PathBuf,String> {
+    if !valid_task_id(id) { return Err("invalid task identifier".into()); }
+    let path=tasks_dir(root).join(format!("{id}.json"));
+    guard_project_path(root,&path).map_err(|e|e.to_string())?;
+    Ok(path)
+}
+
+fn task_matches(root:&Path,id:&str,rec:&TaskRecord)->bool {
+    rec.task_id==id && root.canonicalize().ok().zip(Path::new(&rec.project_root).canonicalize().ok())
+        .is_some_and(|(a,b)|a==b)
+}
+
 fn save_task(project_root: &Path, rec: &TaskRecord) -> Result<(), String> {
-    let p = tasks_dir(project_root).join(format!("{}.json", rec.task_id));
+    let p = task_file(project_root,&rec.task_id)?;
+    if !task_matches(project_root,&rec.task_id,rec) { return Err("task root mismatch".into()); }
     let txt = serde_json::to_string_pretty(rec).map_err(|e| e.to_string())?;
     write_atomic(&p, txt.as_bytes()).map_err(|e| e.to_string())
 }
 
 fn find_task(task_id: &str, project_root: Option<&str>) -> Option<TaskRecord> {
     let root = project_root?;
-    let p = tasks_dir(Path::new(root)).join(format!("{task_id}.json"));
-    let txt = read_to_string(&p).ok()?;
-    serde_json::from_str(&txt).ok()
+    let root=Path::new(root);
+    let p=task_file(root,task_id).ok()?;
+    let txt=read_to_string(&p).ok()?;
+    let rec:TaskRecord=serde_json::from_str(&txt).ok()?;
+    task_matches(root,task_id,&rec).then_some(rec)
 }
 
 fn update_task_state(
@@ -1344,9 +1423,10 @@ fn update_task_state(
     result: Option<Value>,
     error: Option<Value>,
 ) -> Result<(), String> {
-    let p = tasks_dir(project_root).join(format!("{task_id}.json"));
+    let p = task_file(project_root,task_id)?;
     let mut rec: TaskRecord = serde_json::from_str(&read_to_string(&p).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
+    if !task_matches(project_root,task_id,&rec) { return Err("task identity mismatch".into()); }
     rec.state = state.to_string();
     rec.input_requests = input_requests;
     rec.result = result;
@@ -1357,6 +1437,33 @@ fn update_task_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn http_policy_refuses_untrusted_browser_and_rebinding() {
+        let local=HttpPolicy::new("127.0.0.1:8787".parse().unwrap(),None).unwrap();
+        let mut headers=HeaderMap::new();
+        headers.insert("host","127.0.0.1:8787".parse().unwrap());
+        assert!(local.check(&headers).is_ok());
+        headers.insert("origin","https://untrusted.invalid".parse().unwrap());
+        assert_eq!(local.check(&headers),Err(StatusCode::FORBIDDEN));
+        headers.remove("origin");
+        headers.insert("host","untrusted.invalid:8787".parse().unwrap());
+        assert_eq!(local.check(&headers),Err(StatusCode::FORBIDDEN));
+        assert!(HttpPolicy::new("0.0.0.0:8787".parse().unwrap(),None).is_err());
+        assert!(HttpPolicy::new("127.0.0.1:8787".parse().unwrap(),Some("short".into())).is_err());
+        let token="a".repeat(32);
+        let remote=HttpPolicy::new("0.0.0.0:8787".parse().unwrap(),Some(token.clone())).unwrap();
+        assert_eq!(remote.check(&headers),Err(StatusCode::UNAUTHORIZED));
+        headers.insert("authorization",format!("Bearer {token}").parse().unwrap());
+        assert!(remote.check(&headers).is_ok());
+    }
+    #[test]
+    fn task_paths_refuse_traversal_and_non_generated_identifiers() {
+        let root=Path::new(".");
+        assert!(task_file(root,"../../foreign").is_err());
+        assert!(task_file(root,"ba_task_abc").is_err());
+        assert!(task_file(root,"ba_task_0123456789abcdef0123456789abcdef").is_ok());
+    }
 
     #[tokio::test]
     async fn discover_and_skills_manifest_digests_verify() {

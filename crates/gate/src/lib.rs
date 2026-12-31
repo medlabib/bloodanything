@@ -467,6 +467,17 @@ pub fn validate_locked_inputs(
     };
     let state = unit_dir(project_root, unit_slug);
     let pkg = blood_pkg_dir(project_root, unit_slug);
+    for path in [
+        state.join("unit.json"), state.join("cases.jsonl"), state.join("effects.jsonl"),
+        pkg.join("package.blood"), pkg.join("ffi_shim.blood"), pkg.join("port_tests.blood"),
+        pkg.join("port_spec_tests.blood"), pkg.join("port.blood"), project_root.join("blood/workspace.blood"),
+        project_root.join(&unit.source_file),
+    ] {
+        if let Err(e)=blood_anything_core::guard_project_path(project_root,&path) {
+            failures.push(lock_failure("E_LINKED_PATH",&path,&e.to_string()));
+        }
+    }
+    if !failures.is_empty() {return failures;}
     if unit.slug != unit_slug {
         failures.push(lock_failure("E_UNIT_MISMATCH", &state.join("unit.json"), "unit slug does not match requested unit"));
     }

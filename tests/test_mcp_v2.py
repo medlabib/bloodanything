@@ -147,6 +147,20 @@ def test_http_stateless_tasks_extension_end_to_end(tmp_path):
         else:
             raise AssertionError("HTTP MCP server did not bind")
 
+        # A browser origin or a DNS-rebinding Host must be rejected before dispatch.
+        for headers in [
+            {"Origin": "https://untrusted.invalid"},
+            {"Host": "untrusted.invalid:18789"},
+        ]:
+            req = urllib.request.Request(url,
+                data=json.dumps({"jsonrpc":"2.0","id":9,"method":"server/discover"}).encode(),
+                headers={"Content-Type":"application/json", **headers}, method="POST")
+            try:
+                urllib.request.urlopen(req, timeout=5)
+                raise AssertionError("untrusted HTTP request was accepted")
+            except urllib.error.HTTPError as error:
+                assert error.code == 403
+
         # Async task creation via `tools/call` on `gate`
         created = post(
             {

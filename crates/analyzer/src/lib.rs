@@ -3,7 +3,7 @@
 
 use blood_anything_core::{
     ANALYSIS_FILE, AnalysisReport, AnalyzedUnit, BridgeTarget, FunctionSignature, ParamSignature,
-    SCHEMA_VERSION, SourceLang, Suitability, UnitConfig, load_unit_config, save_unit_config, slugify_unit_id, state_dir, write_atomic,
+    SCHEMA_VERSION, SourceLang, Suitability, UnitConfig, guard_project_path, load_unit_config, save_unit_config, slugify_unit_id, state_dir, write_atomic,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -178,6 +178,7 @@ pub fn analyze_project(
     };
 
     let out_path = state_dir(project_root).join(ANALYSIS_FILE);
+    guard_project_path(project_root,&out_path)?;
     let json = serde_json::to_string_pretty(&report)?;
     write_atomic(&out_path, json.as_bytes())?;
     Ok(report)
@@ -186,6 +187,7 @@ pub fn analyze_project(
 /// Resolve a unique analyzed unit and persist its configuration. Shared by CLI and MCP.
 pub fn register_unit(root: &Path, reference: &str) -> Result<UnitConfig, AnalyzerError> {
     let path = state_dir(root).join(ANALYSIS_FILE);
+    guard_project_path(root,&path)?;
     let report = if path.exists() {
         serde_json::from_slice::<AnalysisReport>(&fs::read(path)?)?
     } else if let Ok(cfg) = load_unit_config(root, reference) {

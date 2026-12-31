@@ -2,6 +2,11 @@
 
 ## Unreleased — deterministic automatic porting
 
+- P20 security: Remove permissive HTTP CORS, block browser origins/DNS rebinding,
+  require opt-in bearer authentication for non-loopback binds, validate task
+  identity and project containment, and make atomic state writes use exclusively
+  created random siblings with symlink and traversal checks.
+
 - P19: Publish machine-readable automatic-port capability contracts, bounded
   language coverage and manual-only inventories, plus up-to-date CLI/MCP
   planner guidance; distinguish selected unit success from project coverage.
