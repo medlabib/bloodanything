@@ -139,23 +139,19 @@ jobs:
             echo "unsafe native generic lift unexpectedly accepted"
             exit 1
           fi
-      - name: Verify guarded native host cut-over and exact project recovery
+      - name: Verify one-command guarded cut-over across all eight languages and exact recovery
         if: matrix.example == 'py-json-normalizer'
         run: |
-          for language in c cpp rust csharp go; do
-            case "$language" in
-              c) source=c/score.c ;;
-              cpp) source=cpp/score.cpp ;;
-              rust) source=rust/score.rs ;;
-              csharp) source=csharp/Score.cs ;;
-              go) source=go/score.go ;;
-            esac
-            target/release/blood-anything auto-port-file "$RUNNER_TEMP/autoport-native" "$source" --apply -- python3 tests/check.py "$language" > "$RUNNER_TEMP/group-native-$language.json" || { cat "$RUNNER_TEMP/group-native-$language.json"; exit 1; }
-            python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="applied" and r["source_modified"] and len(r["unit_slugs"])==2' "$RUNNER_TEMP/group-native-$language.json"
-          done
+          cp examples/autoport-native/tests/fixtures/scalar.{py,mts,mjs} "$RUNNER_TEMP/autoport-native/"
+          target/release/blood-anything auto-port-project "$RUNNER_TEMP/autoport-native" --apply --limit 13 -- python3 tests/check.py > "$RUNNER_TEMP/all-language-apply.json" || { cat "$RUNNER_TEMP/all-language-apply.json"; exit 1; }
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="applied" and r["source_modified"] and r["applied_files"]==8 and r["applied_units"]==13; assert all(f["verification_contract"]["units"] for f in r["results"])' "$RUNNER_TEMP/all-language-apply.json"
           target/release/blood-anything auto-port-recover "$RUNNER_TEMP/autoport-native" --apply > "$RUNNER_TEMP/native-recovery.json"
-          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="recovered" and len(r["rolled_back"])==5' "$RUNNER_TEMP/native-recovery.json"
-          diff -r --exclude=.blood-anything --exclude=blood examples/autoport-native "$RUNNER_TEMP/autoport-native"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="recovered" and len(r["rolled_back"])==8' "$RUNNER_TEMP/native-recovery.json"
+          for ext in py mts mjs; do
+            cmp "examples/autoport-native/tests/fixtures/scalar.$ext" "$RUNNER_TEMP/autoport-native/scalar.$ext"
+            rm "$RUNNER_TEMP/autoport-native/scalar.$ext"
+          done
+          diff -r --exclude=.blood-anything --exclude=blood --exclude=__pycache__ examples/autoport-native "$RUNNER_TEMP/autoport-native"
       - name: Verify native oracle tamper invalidates receipt
         if: matrix.example == 'py-json-normalizer'
         run: |

@@ -1121,7 +1121,7 @@ fn tool_definitions() -> Vec<Value> {
     unit_props["unit_slug"] = json!({ "type": "string", "description": "Migrated unit slug." });
 
     vec![
-        json!({"name":"auto_port_project","description":"Scan a bounded project for eight supported language profiles (Python, TypeScript, JavaScript, Go, C, C++, Rust, C#) without importing code or compiling native inputs. Explicit verify stages eligible new units sequentially. Explicit apply verifies and cuts over whole source files within the unit limit using per-file transactions, requires verify_cmd and reports rollback anchors and partial failures.",
+        json!({"name":"auto_port_project","description":"Scan a bounded project for eight supported language profiles (Python, TypeScript, JavaScript, Go, C, C++, Rust, C#) without importing code or compiling native inputs. Explicit verify stages eligible new units sequentially. Explicit apply verifies and cuts over whole source files within the unit limit using per-file transactions, requires verify_cmd (receives BLOOD_ANYTHING_CUTOVER_CONTRACT) and reports rollback anchors and partial failures.",
             "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"verify":{"type":"boolean","default":false},"apply":{"type":"boolean","default":false},
                 "verify_cmd":{"type":"array","minItems":1,"items":{"type":"string"}},"limit":{"type":"integer","minimum":1,"maximum":100},"iterations":{"type":"integer","minimum":1,"maximum":100000}},
                 "required":["project_root"]}}),

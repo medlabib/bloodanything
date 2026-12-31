@@ -57,7 +57,7 @@ blood-anything auto-port . math_core.py weighted_score --apply --resume -- pytho
 ```
 
 See the [automatic porting guide](docs/automatic-porting.md) and
-reproducible [Python](examples/autoport-int/) [TypeScript](examples/autoport-ts/) and [JavaScript](examples/autoport-js/) showcases, plus the [compiled native language showcase](examples/autoport-native/). Native cut-over requires a link-aware application verification command; no arbitrary build-system configuration is rewritten.
+reproducible [Python](examples/autoport-int/) [TypeScript](examples/autoport-ts/) and [JavaScript](examples/autoport-js/) showcases, plus the [compiled native language showcase](examples/autoport-native/). Native cut-over requires a link-aware application verification command; no arbitrary build-system configuration is rewritten. The command receives a versioned JSON cut-over contract with exact artifact paths and link/load requirements. The native showcase also demonstrates one-command project migration across all eight profiles.
 
 ## What it does
 

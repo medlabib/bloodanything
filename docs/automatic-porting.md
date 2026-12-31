@@ -347,3 +347,35 @@ to overwrite intervening source edits. No generic lift is allowed on these
 bounded profiles. This is not arbitrary language or build-system translation.
 
 The gate, generated adapters and differential oracles reject oversized or out-of-buffer ABI responses; rerun bridge and gate for existing ports to regenerate hardened wrappers. Native libraries and compilers are trusted code, not a sandbox.
+
+## Build-agent integration contract
+
+For each guarded file transaction, the trusted verification command receives
+`BLOOD_ANYTHING_MODE=blood` and `BLOOD_ANYTHING_CUTOVER_CONTRACT` (the absolute
+path of a temporary JSON file). The versioned contract identifies the file,
+before/after source hashes, rollback anchor, current units, wrapper paths, exact
+compiled artifact paths and native link/load metadata. Paths inside the contract
+are relative to the project root. It is also included in the application result
+as `verification_contract`. The transient file is removed after verification.
+This lets an application build script select and link the current ports without
+guessing unit slugs or library names.
+
+The command remains responsible for the application's own build and tests.
+Verification rejects source/evidence substitution, restores the guarded file
+on failure, and terminates the verification process group on POSIX timeouts.
+Windows terminates the directly spawned process; this is not a process sandbox.
+
+The native showcase's fixture folder contains three small Python, TypeScript
+and JavaScript functions. Copy them into the disposable project root, then
+run one grouped project command across all eight language profiles:
+
+```sh
+cp tests/fixtures/scalar.{py,mts,mjs} .
+blood-anything auto-port-project . --apply --limit 13 -- python3 tests/check.py
+blood-anything auto-port-recover . --apply
+```
+
+The project transaction applies eight source files and thirteen eligible
+functions sequentially, using one verification command that reads the current
+file's contract. It is atomic per file and never claims unrestricted
+whole-program equivalence.

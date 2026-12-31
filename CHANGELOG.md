@@ -2,6 +2,12 @@
 
 ## Unreleased — deterministic automatic porting
 
+- P25: Give verification commands a versioned cut-over contract with exact
+  artifact/wrapper paths, native linker metadata, unit IDs and source hashes.
+  Exercise all eight profiles through one project apply and recovery workflow.
+  Reject evidence substitution, preserve conflicting edits, and terminate
+  POSIX compiler/verification process groups on timeout.
+
 - P24: Support typed native scalar locals, straight-line rebinding and
   nonnegative proven division across five profiles. Build native oracles
   outside the source hierarchy, reject undeclared/oversized artifacts and

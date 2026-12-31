@@ -33,3 +33,17 @@ blood-anything auto-port-recover . --apply
 The checks use a Linux host and explicit link/load paths. For other projects,
 adapt your own verification command to the reported integration requirements.
 Generic lift remains intentionally blocked for bounded automatic ports.
+
+### One mixed-language command
+
+To include all eight automatic profiles, copy the three additional fixture
+sources into the disposable project root and let the verification command
+consume the current transaction contract:
+
+```sh
+cp tests/fixtures/scalar.{py,mts,mjs} .
+blood-anything auto-port-project . --apply --limit 13 -- python3 tests/check.py
+blood-anything auto-port-recover . --apply
+```
+
+CI uses this workflow to link, run and recover all eight source files.

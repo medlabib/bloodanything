@@ -7,6 +7,7 @@ import subprocess
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -138,6 +139,49 @@ class AutoPortTests(unittest.TestCase):
                    "m.range=lambda n: (4,); assert m.weighted(2,3)==14")
         result = autoport.apply_guard(self.root, plan, fn, original, wrapper, self.verify_cmd(command), 10)
         self.assertEqual(result["status"], "applied")
+
+    def test_cutover_verification_contract_reports_exact_unit(self):
+        plan,fn,original=self.plan()
+        wrapper=self.make_wrapper(plan)
+        command=("import os,json,pathlib; p=pathlib.Path(os.environ['BLOOD_ANYTHING_CUTOVER_CONTRACT']); "
+                 "c=json.loads(p.read_text()); assert c['schema_version']==1 and c['mode']=='blood'; "
+                 "assert c['source_file']=='math_core.py' and c['units'][0]['symbol']=='weighted'; "
+                 "assert c['units'][0]['wrapper_file'].endswith('.py'); "
+                 "from math_core import weighted; assert weighted(2,3)==1234567")
+        result=autoport.apply_guard(self.root,plan,fn,original,wrapper,self.verify_cmd(command),10)
+        self.assertEqual(result["verification_contract"]["units"][0]["unit_slug"],plan["unit_slug"])
+        self.assertFalse(list((self.root/".blood-anything/units"/plan["unit_slug"]).glob("cutover-*.json")))
+
+    def test_verify_cannot_replace_staged_artifact(self):
+        plan,fn,original=self.plan()
+        wrapper=self.make_wrapper(plan)
+        state=self.root/".blood-anything/units"/plan["unit_slug"]
+        state.mkdir(parents=True)
+        artifact=self.root/"blood"/plan["unit_slug"]/"artifact.so"
+        artifact.write_bytes(b"original artifact")
+        (artifact.parent/"port.blood").write_text(plan["generated_port"])
+        (state/"unit.json").write_text(json.dumps({"wrapper_file":wrapper,"bridge_artifact":artifact.relative_to(self.root).as_posix()}))
+        (state/"cases.jsonl").write_text("{}\n")
+        (state/"effects.jsonl").write_text("")
+        (self.root/".blood-anything/manifest.lock").write_text("{}")
+        command=f"from pathlib import Path; Path({str(artifact)!r}).write_bytes(b'changed')"
+        with self.assertRaises(autoport.Refusal):
+            autoport.apply_guard(self.root,plan,fn,original,wrapper,self.verify_cmd(command),10)
+        self.assertEqual(self.file.read_bytes(),original)
+        self.assertFalse((state/"lift-backup.json").exists())
+
+    @unittest.skipIf(os.name=="nt","POSIX process-group termination test")
+    def test_timeout_terminates_verification_child_group(self):
+        plan,fn,original=self.plan()
+        wrapper=self.make_wrapper(plan)
+        marker=self.root/"late-write"
+        child=f"import time,pathlib; time.sleep(0.8); pathlib.Path({str(marker)!r}).touch()"
+        command=f"import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',{child!r}]); time.sleep(10)"
+        with self.assertRaises(subprocess.TimeoutExpired):
+            autoport.apply_guard(self.root,plan,fn,original,wrapper,self.verify_cmd(command),0.3)
+        time.sleep(0.9)
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.file.read_bytes(),original)
 
     def test_preview_does_not_import_module(self):
         self.file.write_text("raise RuntimeError('not imported during preview')\n" + SOURCE)

@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import random
 import re
+import signal
 import shutil
 import subprocess
 import sys
@@ -41,6 +42,38 @@ class Refusal(Exception):
 
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def sha_file(path):
+    digest=hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda:stream.read(65536),b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def bounded_command(command, cwd, timeout, env=None):
+    """Capture only diagnostic tails and terminate the child's process group on POSIX timeouts."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        proc=subprocess.Popen(command,cwd=cwd,env=env,stdout=out,stderr=err,
+                              start_new_session=(os.name!="nt"))
+        try:
+            proc.wait(timeout=timeout)
+        except BaseException:
+            if os.name!="nt":
+                try:
+                    os.killpg(proc.pid,signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            else:
+                proc.kill()
+            proc.wait()
+            raise
+        def tail(stream):
+            size=stream.seek(0,os.SEEK_END)
+            stream.seek(max(0,size-8192))
+            return stream.read().decode("utf-8",errors="replace")
+        return subprocess.CompletedProcess(command,proc.returncode,tail(out),tail(err))
 
 
 def fail(node, why):
@@ -1218,7 +1251,8 @@ def native_integration(root,file,fn,lang,slug):
     folder=f"blood/{slug}"
     artifact=(f"{pkg}.dll" if os.name=="nt" else f"lib{pkg}.dylib" if sys.platform=="darwin" else f"lib{pkg}.so")
     result={"artifact":f"{folder}/{artifact}","link_library":pkg,
-            "native_library_directory":folder,
+            "native_library_directory":folder,"runtime_library_directories":[folder],
+            "link_flags":(["-L",folder,"-l"+pkg] if lang in ("c","cpp") else ["-L","native="+folder] if lang=="rust" else []),
             "build_configuration":"Use the host project's verification command with the generated library on its link/load path."}
     if lang=="go":
         module=go_module(root,file)
@@ -1227,6 +1261,7 @@ def native_integration(root,file,fn,lang,slug):
         if offset is None or not re.match(r"[ \t]*(?:\r?\n|$)",source[offset:]):
             fn.native_package_offset=None
         # No alternate build tags, multiline package clauses or source imports are supported.
+        result["required_environment"]={"CGO_ENABLED":"1"}
         result["go_module"]=module
         result["go_import"]=f"{module}/{folder}" if module else None
         result["build_configuration"]="Root go.mod and CGO_ENABLED=1 required; generated package embeds its link flags."
@@ -1461,61 +1496,95 @@ def apply_guard_group(root, entries, original, verify_cmd, timeout):
         require(not safe_path(root, f".blood-anything/units/{slug}/lift-backup.json").exists(), "existing rollback backup must be resolved first")
     require(source.read_bytes() == original, "source changed since preview")
     next_bytes = compose_guards(original, entries)
-    # Real staged units have a registered configuration. Retain exact pre-apply
-    # hashes so the verification command cannot silently substitute artifacts.
+    # Real staged units have registered configuration. Bind the verification
+    # command to exactly those artifacts, not guessed link names or stale state.
     evidence={}
+    units=[]
+    native_manifests=[]
+    def remember(path):
+        require(path.is_file() and path.stat().st_size<=134217728,"missing or oversized staged evidence")
+        evidence[path]=sha_file(path)
     for p,_,wrapper in entries:
         cfg_path=safe_path(root,f'.blood-anything/units/{p["unit_slug"]}/unit.json')
+        unit={"unit_slug":p["unit_slug"],"symbol":p["symbol"],"lang":p["lang"],"profile":p["profile"],
+              "wrapper_file":wrapper,"domain":p["domain"],"native_integration":p.get("native_integration")}
         if cfg_path.is_file():
             cfg=json.loads(cfg_path.read_text(encoding="utf-8"))
             require(isinstance(cfg.get("wrapper_file"),str) and Path(cfg["wrapper_file"]).as_posix()==wrapper and isinstance(cfg.get("bridge_artifact"),str),
                     "staged bridge configuration changed before cut-over")
+            unit["artifact"]=Path(cfg["bridge_artifact"]).as_posix()
             for path in (cfg_path,safe_path(root,wrapper),safe_path(root,cfg["bridge_artifact"]),
-                         safe_path(root,f'blood/{p["unit_slug"]}/port.blood')):
-                require(path.is_file() and path.stat().st_size<=134217728,"missing or oversized staged evidence")
-                evidence[path]=sha(path.read_bytes())
+                         safe_path(root,f'blood/{p["unit_slug"]}/port.blood'),
+                         safe_path(root,f'.blood-anything/units/{p["unit_slug"]}/cases.jsonl'),
+                         safe_path(root,f'.blood-anything/units/{p["unit_slug"]}/effects.jsonl'),
+                         safe_path(root,".blood-anything/manifest.lock")):
+                remember(path)
+            if p["lang"] in NATIVE_PROFILES:
+                require(unit["artifact"]==p["native_integration"]["artifact"],"native integration artifact differs from registered bridge")
+                oracle_path=safe_path(root,f'.blood-anything/units/{p["unit_slug"]}/autoport-oracle.json')
+                manifest=validate_native_oracle(root,p,oracle_path)
+                remember(oracle_path)
+                native_manifests.append((p,oracle_path,manifest))
         if p.get("lang")=="go":
-            module=safe_path(root,"go.mod")
-            require(module.is_file(),"Go module disappeared before cut-over")
-            evidence[module]=sha(module.read_bytes())
+            remember(safe_path(root,"go.mod"))
+        units.append(unit)
     mode = source.stat().st_mode & 0o777
     payload = {"source_file": plan["source_file"], "original": original.decode("utf-8"),
                "before_sha256": sha(original), "after_sha256": sha(next_bytes),
                "unit_slugs": slugs, "rollback_anchor": slugs[0]}
+    contract={"schema_version":1,"source_file":plan["source_file"],"rollback_anchor":slugs[0],
+              "source_sha256_before":payload["before_sha256"],"source_sha256_after":payload["after_sha256"],
+              "units":units,"mode":"blood"}
     backup.parent.mkdir(parents=True, exist_ok=True)
     with backup.open("xb") as f:
         f.write(json.dumps(payload, ensure_ascii=False).encode())
         f.flush()
         os.fsync(f.fileno())
-    require(source.read_bytes() == original, "source changed before cut-over; backup retained")
-    atomic_write(source, next_bytes, mode)
+    contract_path=None
     try:
-        proc = subprocess.run(verify_cmd, cwd=root, text=True, capture_output=True, timeout=timeout,
-                              env={**os.environ, "BLOOD_ANYTHING_MODE": "blood"})
-        require(proc.returncode == 0, f"post-cut-over verification failed: {proc.stderr[-2000:]}")
-        require(source.read_bytes() == next_bytes, "verification command edited source")
+        require(project_file(root,plan["source_file"]).read_bytes() == original, "source changed before cut-over; backup retained")
+        with tempfile.NamedTemporaryFile(prefix="cutover-",suffix=".json",dir=backup.parent,delete=False) as f:
+            contract_path=Path(f.name)
+            f.write(json.dumps(contract,ensure_ascii=False).encode())
+            f.flush()
+            os.fsync(f.fileno())
+        atomic_write(source, next_bytes, mode)
+        proc=bounded_command(verify_cmd,root,timeout,{**os.environ,"BLOOD_ANYTHING_MODE":"blood",
+                              "BLOOD_ANYTHING_CUTOVER_CONTRACT":str(contract_path)})
+        require(proc.returncode == 0, f"post-cut-over verification failed: {(proc.stderr or proc.stdout)[-2000:]}")
+        require(project_file(root,plan["source_file"]).read_bytes() == next_bytes, "verification command edited source")
         for path,digest in evidence.items():
             checked_path=safe_path(root,path.relative_to(root))
-            require(checked_path.is_file() and checked_path.stat().st_size<=134217728 and sha(checked_path.read_bytes())==digest,
+            require(checked_path.is_file() and checked_path.stat().st_size<=134217728 and sha_file(checked_path)==digest,
                     "verification command modified staged evidence")
+        for p,path,expected in native_manifests:
+            require(validate_native_oracle(root,p,path)==expected,"verification command changed native oracle evidence")
     except BaseException:
-        if source.read_bytes() == next_bytes:
-            atomic_write(source, original, mode)
+        try:
+            current=project_file(root,plan["source_file"]).read_bytes()
+        except (Refusal,OSError):
+            raise Refusal(f"source path changed during verification; preserved recovery backup {backup}")
+        if current==next_bytes:
+            atomic_write(source,original,mode)
+            backup.unlink()
+        elif current==original:
             backup.unlink()
         else:
             raise Refusal(f"source changed during verification; preserved edits and recovery backup {backup}")
         raise
-    return {"status": "applied", "rollback_backup": str(backup.relative_to(root)),
-            "rollback_anchor": slugs[0], "unit_slugs": slugs,
-            "source_sha256_after": sha(next_bytes), "guarded": True}
+    finally:
+        if contract_path is not None:
+            contract_path.unlink(missing_ok=True)
+    return {"status":"applied","rollback_backup":str(backup.relative_to(root)),
+            "rollback_anchor":slugs[0],"unit_slugs":slugs,
+            "source_sha256_after":sha(next_bytes),"guarded":True,"verification_contract":contract}
 
 
 def native_compiler(command, cwd, timeout, env=None):
     """Compile the real isolated source snapshot using a trusted local toolchain."""
     executable=shutil.which(command[0])
     require(executable,f"missing native toolchain: {command[0]}")
-    proc=subprocess.run([executable,*command[1:]],cwd=cwd,env=env,text=True,
-                        capture_output=True,timeout=timeout)
+    proc=bounded_command([executable,*command[1:]],cwd,timeout,env)
     require(proc.returncode==0,f"native oracle compilation failed: {(proc.stderr or proc.stdout)[-4000:]}")
 
 
@@ -1701,11 +1770,7 @@ def native_oracle_files(folder):
             size=path.stat().st_size
             total+=size
             require(size<=134217728 and total<=536870912,"native oracle artifact exceeds size budget")
-            with path.open("rb") as stream:
-                digest=hashlib.sha256()
-                for chunk in iter(lambda:stream.read(65536),b""):
-                    digest.update(chunk)
-            files[path.relative_to(folder).as_posix()]=digest.hexdigest()
+            files[path.relative_to(folder).as_posix()]=sha_file(path)
             require(len(files)<=200,"native oracle file inventory exceeds budget")
     require(files,"empty native oracle inventory")
     return dict(sorted(files.items()))
@@ -1992,7 +2057,7 @@ def autoport_capabilities():
         "modes":{"preview":{"source_writes":False,"executes_legacy":False},
                  "verify":{"source_writes":False,"executes_legacy":True},
                  "apply":{"source_writes":True,"requires_verify_cmd":True,"fuzz_iterations_min":100,
-                          "atomicity":"per_file"},
+                          "atomicity":"per_file","verification_contract_env":"BLOOD_ANYTHING_CUTOVER_CONTRACT"},
                  "recover":{"source_writes":"only explicit apply","conflict_policy":"block managed recovery"}},
         "unsupported_common":["arbitrary floating point","I/O and effects","unbounded loops","dynamic dispatch",
                               "unsupported language/front-end constructs"],
@@ -2460,6 +2525,7 @@ def project_main(argv):
         # "applied" means selected supported units, never complete project coverage.
         report["coverage"]["refused_candidates"] = report["counts"]["refused"]
         report["coverage"]["complete_automatic_port_claim"] = False
+        report["coverage"]["automatic_apply_unavailable"]=sum(c.get("automatic_apply_supported") is False for c in report["candidates"])
         report["coverage"]["partial_frontend_coverage"] = bool(report["coverage"]["manual_only_files"] or
                                                                  report["counts"]["refused"] or report["truncated"])
         # Keep agent responses bounded while retaining aggregate counts and all
