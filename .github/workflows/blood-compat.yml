@@ -1,0 +1,54 @@
+name: Blood compiler compatibility
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gates:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: 0.0.26
+            example: py-json-normalizer
+            unit: normalizer_py_normalize_record
+          - version: 0.0.26
+            example: ts-markdown-parser
+            unit: parser_ts_rendermarkdown
+          - version: 0.0.28
+            example: darkhttpd-blood
+            unit: darkhttpd_core_py_handle_http_request
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install native compiler and linker
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+      - name: Download and verify Blood release
+        env:
+          BLOOD_VERSION: ${{ matrix.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/blood"
+          cd "$RUNNER_TEMP/blood"
+          name="blood-${BLOOD_VERSION}-linux-x86_64.tar.gz"
+          base="https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}"
+          curl --fail --location --retry 3 "$base/SHA256SUMS.txt" -o SHA256SUMS.txt
+          curl --fail --location --retry 3 "$base/$name" -o "$name"
+          grep -F "$name" SHA256SUMS.txt | sha256sum -c -
+          tar -xzf "$name"
+          echo "BLOOD_BIN=$RUNNER_TEMP/blood/blood" >> "$GITHUB_ENV"
+      - name: Build locked harness
+        run: cargo build --release --locked --bin blood-anything
+      - name: Verify example in disposable copy
+        env:
+          EXAMPLE: ${{ matrix.example }}
+          UNIT: ${{ matrix.unit }}
+        run: |
+          cp -a "examples/$EXAMPLE" "$RUNNER_TEMP/project"
+          target/release/blood-anything gate "$RUNNER_TEMP/project" "$UNIT" --release --json
+          target/release/blood-anything audit "$RUNNER_TEMP/project" "$UNIT" --json

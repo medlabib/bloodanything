@@ -2,11 +2,11 @@
 //! ABBA interleaved benchmark harness with 10x linearity check, and guarded `lift` cut-over.
 
 use blood_anything_core::{
-    BenchReport, BridgeTarget, CanonicalValue, FuzzReport, RecordedOutcome,
+    BenchReport, BridgeTarget, CanonicalValue, FuzzReport, ManifestLock, RecordedOutcome,
     ShrunkCounterexample, SourceLang, UnitConfig, load_cases, load_effects,
     load_unit_config, unit_dir, write_atomic,
 };
-use blood_anything_gate::{NativeBridge, build_effect_seed_json, outcomes_match};
+use blood_anything_gate::{NativeBridge, build_effect_seed_json, check_receipt, outcomes_match};
 use blood_anything_recorder::append_shrunk_case;
 use blood_anything_toolchain::BloodToolchain;
 use flate2::Compression;
@@ -43,6 +43,8 @@ pub fn run_fuzz(
     toolchain: Option<&BloodToolchain>,
 ) -> Result<FuzzReport, FuzzerError> {
     let unit = load_unit_config(project_root, unit_slug)?;
+    if iterations == 0 { return Err(FuzzerError::Failed("fuzz iterations must be positive".into())); }
+    let evidence = current_evidence(project_root, unit_slug, &unit)?;
     let cases = load_cases(project_root, unit_slug)?;
     let Some(artifact_rel) = unit.bridge_artifact.as_deref() else {
         return Err(FuzzerError::Failed(
@@ -79,7 +81,9 @@ pub fn run_fuzz(
     let mut legacy_daemon = OracleDaemon::spawn_legacy(project_root, &unit, &fn_name)?;
     let mut port_invoker = PortInvoker::open(project_root, &artifact, &unit, &fn_name)?;
 
+    let mut executed=0;
     for i in 0..iterations {
+        executed+=1;
         let candidate = if !seed_args.is_empty() && i % 2 == 0 {
             mutate_args(&seed_args[i % seed_args.len()], &mut rng, i)
         } else if let Some(first) = seed_args.first() {
@@ -93,6 +97,9 @@ pub fn run_fuzz(
 
         if !outcomes_match(&legacy_out, &blood_out, None) {
             divergences += 1;
+            // A discovered mismatch is evidence against the current port, even without --keep.
+            let mut lock=ManifestLock::load(project_root)?;
+            if let Some(entry)=lock.units.get_mut(unit_slug) {entry.gate_receipt=None;lock.save(project_root)?;}
             if shrunk_ce.is_none() {
                 let orig_size = estimate_size(&candidate);
                 let mut final_args = candidate.clone();
@@ -141,14 +148,24 @@ pub fn run_fuzz(
         }
     }
 
-    Ok(FuzzReport {
+    let report=FuzzReport {
         unit_slug: unit_slug.to_string(),
-        iterations,
+        iterations:executed,
+        requested_iterations:iterations,
+        receipt_evidence_sha256:evidence,
         divergences_found: divergences,
         shrunk_counterexample: shrunk_ce,
         bt1_token,
         blood_shrink_used,
-    })
+    };
+    write_atomic(&unit_dir(project_root,unit_slug).join("fuzz.json"),&serde_json::to_vec_pretty(&report)?)?;
+    Ok(report)
+}
+
+fn current_evidence(root:&Path,slug:&str,unit:&UnitConfig)->Result<Option<String>,FuzzerError> {
+    let lock=ManifestLock::load(root)?;
+    if check_receipt(root,slug,unit,&lock).is_err() {return Ok(None);}
+    Ok(lock.units.get(slug).and_then(|u|u.gate_receipt.as_ref()).and_then(|r|r.evidence_sha256.clone()))
 }
 
 /// Public helper to shrink a specific known failing input (also used by E2E tests).
@@ -407,6 +424,7 @@ pub fn run_bench(
     samples: usize,
 ) -> Result<BenchReport, FuzzerError> {
     let unit = load_unit_config(project_root, unit_slug)?;
+    let evidence=current_evidence(project_root,unit_slug,&unit)?.ok_or_else(||FuzzerError::Failed("benchmark needs current passing gate; re-run gate first".into()))?;
     let cases = load_cases(project_root, unit_slug)?;
     let effects = load_effects(project_root, unit_slug).unwrap_or_default();
     let artifact_rel = unit
@@ -437,31 +455,37 @@ pub fn run_bench(
         }
     }
 
-    let eff_iters = iters.max(10);
-    let eff_samples = samples.max(5);
+    let eff_iters = iters.clamp(10,1_000_000);
+    let eff_samples = samples.clamp(5,200);
+    // Pure samples must agree before timing; an error or differing value is not a speed result.
+    if effect_seed.is_none() && unit.detected_effects.is_empty() {
+        let mut legacy=OracleDaemon::spawn_legacy(project_root,&unit,&sample_case.fn_name)?;
+        let mut port=PortInvoker::open(project_root,&artifact,&unit,&sample_case.fn_name)?;
+        let legacy_result=legacy.call(&sample_case.args_before)?;
+        let port_result=port.call(&sample_case.args_before)?;
+        if !outcomes_match(&legacy_result,&sample_case.outcome,None) || !outcomes_match(&port_result,&sample_case.outcome,None) {
+            return Err(FuzzerError::Failed("benchmark preflight outcome mismatch; no timing report produced".into()));
+        }
+    }
 
     // Warmup + ABBA interleaved sampling + 10x linearity check in a single process per runtime.
     let mut leg_hist = Histogram::<u64>::new(3).map_err(|e| FuzzerError::Failed(e.to_string()))?;
     let mut bl_hist = Histogram::<u64>::new(3).map_err(|e| FuzzerError::Failed(e.to_string()))?;
 
-    let (leg_samples, base_l, ten_l) = bench_all_legacy(
-        project_root,
-        &unit,
-        &sample_case.fn_name,
-        &sample_case.args_before,
-        eff_iters,
-        eff_samples,
-    )?;
-    let (bl_samples, base_b, ten_b) = bench_all_blood(
-        project_root,
-        &artifact,
-        &unit,
-        &sample_case.fn_name,
-        &sample_case.args_before,
-        effect_seed.as_deref(),
-        eff_iters,
-        eff_samples,
-    )?;
+    // ABBA order across two warmed batches per runtime. Startup is excluded from each batch's samples.
+    let first = eff_samples / 2;
+    let second = eff_samples - first;
+    let mut leg_samples=Vec::new(); let mut bl_samples=Vec::new();
+    let (mut base_l,mut ten_l,mut base_b,mut ten_b)=(0.0,0.0,0.0,0.0);
+    for (legacy,count) in [(true,first),(false,first),(false,second),(true,second)] {
+        let (measured,base,ten)=if legacy {
+            bench_all_legacy(project_root,&unit,&sample_case.fn_name,&sample_case.args_before,eff_iters,count)?
+        } else {
+            bench_all_blood(project_root,&artifact,&unit,&sample_case.fn_name,&sample_case.args_before,effect_seed.as_deref(),eff_iters,count)?
+        };
+        if legacy {leg_samples.extend(measured);base_l+=base;ten_l+=ten;}
+        else {bl_samples.extend(measured);base_b+=base;ten_b+=ten;}
+    }
 
     for l_us in leg_samples {
         let _ = leg_hist.record((l_us / eff_iters as f64).max(1.0) as u64);
@@ -477,7 +501,10 @@ pub fn run_bench(
     let leg_p50 = leg_hist.value_at_quantile(0.50) as f64;
     let bl_p50 = bl_hist.value_at_quantile(0.50) as f64;
     let speedup = leg_p50 / bl_p50.max(0.01);
-    let verdict = if unit.oracle_cmd.is_some() { format!("measured {speedup:.2}x (legacy JSONL round-trip vs Blood call; not an in-process speedup)") } else if speedup >= 1.05 {
+    let measurement_scope=if unit.oracle_cmd.is_some() {"legacy JSONL IPC round-trip vs Blood local native call"}
+        else if effect_seed.is_some() {"legacy live execution vs Blood effect-seeded replay"}
+        else {"legacy in-runtime call vs Blood local bridge call"};
+    let verdict = if unit.oracle_cmd.is_some() || effect_seed.is_some() { format!("measured latency ratio {speedup:.2}x; differing measurement boundaries, not intrinsic language speedup") } else if speedup >= 1.05 {
         format!("ship ({speedup:.2}x faster)")
     } else if speedup >= 0.90 {
         format!("parity ({speedup:.2}x; consider batching for larger win)")
@@ -500,11 +527,13 @@ pub fn run_bench(
         legacy_ratio_10x,
         blood_ratio_10x,
         linearity_ok,
-        peak_rss_kb_legacy: 0,
-        peak_rss_kb_blood: 0,
+        peak_rss_kb_legacy: None,
+        peak_rss_kb_blood: None,
         wasm_raw_bytes,
         wasm_gzip_bytes,
         verdict,
+        measurement_scope:measurement_scope.into(),
+        receipt_evidence_sha256:Some(evidence),
     };
 
     let out = unit_dir(project_root, unit_slug).join("bench.json");
@@ -579,7 +608,7 @@ for await (const line of rl) {
   const args = JSON.parse(trimmed);
   try {
     const res = await fn(...args);
-    process.stdout.write(JSON.stringify({ status: "return", v: res }) + "\n");
+    process.stdout.write(JSON.stringify({ status: "return", v: res === undefined ? { $undefined: true } : res }) + "\n");
   } catch (e) {
     process.stdout.write(JSON.stringify({ status: "throw", t: e?.name || "Error", m: e?.message || String(e) }) + "\n");
   }
@@ -617,7 +646,7 @@ for await (const line of rl) {
   const args = JSON.parse(trimmed);
   try {
     const res = await callFn(fnName, ...args);
-    process.stdout.write(JSON.stringify({ status: "return", v: res }) + "\n");
+    process.stdout.write(JSON.stringify({ status: "return", v: res === undefined ? { $undefined: true } : res }) + "\n");
   } catch (e) {
     process.stdout.write(JSON.stringify({ status: "throw", t: e?.name || "PortError", m: e?.message || String(e) }) + "\n");
   }
@@ -632,7 +661,7 @@ for await (const line of rl) {
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::inherit())
             .spawn()?;
         let stdin = child
             .stdin
@@ -861,32 +890,29 @@ fn bench_all_blood(
     match unit.target {
         BridgeTarget::Native => {
             let bridge = NativeBridge::open(artifact, &unit.slug).map_err(FuzzerError::Failed)?;
-            let call_once = |b: &NativeBridge| {
-                if let Some(eff) = effect_seed {
-                    let _ = b.call_replay(fn_name, args, eff);
-                } else {
-                    let _ = b.call(fn_name, args);
-                }
+            let call_once = |b: &NativeBridge| -> Result<(),FuzzerError> {
+                let outcome=if let Some(eff)=effect_seed {b.call_replay(fn_name,args,eff)} else {b.call(fn_name,args)}
+                    .map_err(FuzzerError::Failed)?;
+                if !matches!(outcome,RecordedOutcome::Return(_)) {return Err(FuzzerError::Failed("Blood benchmark returned an error outcome".into()));}
+                Ok(())
             };
-            for _ in 0..5 {
-                call_once(&bridge);
-            }
+            for _ in 0..5 {call_once(&bridge)?;}
             let mut out = Vec::with_capacity(samples);
             for _ in 0..samples {
                 let t0 = Instant::now();
                 for _ in 0..iters {
-                    call_once(&bridge);
+                    call_once(&bridge)?;
                 }
                 out.push(t0.elapsed().as_secs_f64() * 1_000_000.0);
             }
             let tb = Instant::now();
             for _ in 0..iters {
-                call_once(&bridge);
+                call_once(&bridge)?;
             }
             let base = tb.elapsed().as_secs_f64() * 1_000_000.0;
             let tt = Instant::now();
             for _ in 0..(iters * 10) {
-                call_once(&bridge);
+                call_once(&bridge)?;
             }
             let ten = tt.elapsed().as_secs_f64() * 1_000_000.0;
             Ok((out, base, ten))
@@ -1038,12 +1064,20 @@ fn parse_bench_json(stdout: &[u8], samples: usize) -> Result<(Vec<f64>, f64, f64
     let txt = String::from_utf8_lossy(stdout).trim().to_string();
     let v: serde_json::Value = serde_json::from_str(&txt)
         .map_err(|e| FuzzerError::Failed(format!("invalid bench JSON `{txt}`: {e}")))?;
-    let arr: Vec<f64> = v
-        .get("samples")
-        .and_then(|s| s.as_array())
-        .map(|a| a.iter().filter_map(|x| x.as_f64()).collect())
-        .unwrap_or_else(|| vec![1.0; samples]);
-    let base = v.get("base").and_then(|x| x.as_f64()).unwrap_or(1.0);
-    let ten = v.get("ten").and_then(|x| x.as_f64()).unwrap_or(10.0);
+    let number = |x:&serde_json::Value| x.as_f64().filter(|n|n.is_finite() && *n>0.0);
+    let arr = v.get("samples").and_then(|s|s.as_array())
+        .filter(|a|a.len()==samples).and_then(|a|a.iter().map(number).collect::<Option<Vec<_>>>())
+        .ok_or_else(||FuzzerError::Failed("benchmark output has missing or invalid samples".into()))?;
+    let base = v.get("base").and_then(number).ok_or_else(||FuzzerError::Failed("benchmark base timing missing or invalid".into()))?;
+    let ten = v.get("ten").and_then(number).ok_or_else(||FuzzerError::Failed("benchmark 10x timing missing or invalid".into()))?;
     Ok((arr, base, ten))
+}
+
+#[cfg(test)] mod timing_tests {
+    use super::*;
+    #[test] fn missing_or_fake_benchmark_samples_rejected() {
+        assert!(parse_bench_json(br#"{"base":1,"ten":10}"#,2).is_err());
+        assert!(parse_bench_json(br#"{"samples":[1,0],"base":1,"ten":10}"#,2).is_err());
+        assert!(parse_bench_json(br#"{"samples":[1,2],"base":1,"ten":10}"#,2).is_ok());
+    }
 }

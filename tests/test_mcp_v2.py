@@ -11,7 +11,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BIN = os.environ.get("BLOOD_ANYTHING_BIN", str(ROOT / "target/debug/blood-anything"))
+BIN = os.environ.get("BLOOD_ANYTHING_BIN", str(ROOT / "target/debug" / ("blood-anything.exe" if os.name == "nt" else "blood-anything")))
 PYEX = str(ROOT / "examples/py-json-normalizer")
 META_2026 = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",

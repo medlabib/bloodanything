@@ -753,11 +753,16 @@ pub struct BenchReport {
     pub legacy_ratio_10x: f64,
     pub blood_ratio_10x: f64,
     pub linearity_ok: bool,
-    pub peak_rss_kb_legacy: u64,
-    pub peak_rss_kb_blood: u64,
+    pub peak_rss_kb_legacy: Option<u64>,
+    pub peak_rss_kb_blood: Option<u64>,
     pub wasm_raw_bytes: Option<u64>,
     pub wasm_gzip_bytes: Option<u64>,
     pub verdict: String,
+    /// Measurement boundaries; historical reports may not contain this field.
+    #[serde(default)]
+    pub measurement_scope: String,
+    #[serde(default)]
+    pub receipt_evidence_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -768,6 +773,10 @@ pub struct FuzzReport {
     pub shrunk_counterexample: Option<ShrunkCounterexample>,
     pub bt1_token: Option<String>,
     pub blood_shrink_used: bool,
+    #[serde(default)]
+    pub requested_iterations: usize,
+    #[serde(default)]
+    pub receipt_evidence_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

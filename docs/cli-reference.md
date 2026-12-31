@@ -85,12 +85,13 @@ blood-anything fuzz <PROJECT_ROOT> <UNIT> [--iterations <N>] [--shrink] [--keep]
 
 - `--iterations` defaults to `100`.
 - `--shrink`: shrink the first divergence with ShortLex reduction and try generating a `std.Tape` `bt1_` replay token.
+- A divergence revokes a passing receipt even when not retained. `fuzz.json` records actual executed iterations and the verified evidence fingerprint when available.
 - `--keep`: append shrunk counterexamples to `cases.jsonl` as regression witnesses.
 - `--seed` defaults to `0`.
 
 ## `bench`
 
-Runs warmup, ABBA sampling, and a `10x` linearity check inside one process per runtime, plus raw and `gzip -9` Wasm size reporting.
+Requires a current passing gate. Runs warmed timing batches in ABBA order, checks pure sample outcomes before timing, and measures 10x scaling. The report includes its measurement boundaries and receipt fingerprint: legacy JSONL IPC vs local FFI or live effects vs replay is not an intrinsic language speedup. Unsupported legacy benchmarks return an error rather than synthetic timings.
 
 ```sh
 blood-anything bench <PROJECT_ROOT> <UNIT> [--iters <N>] [--samples <N>] [--json]

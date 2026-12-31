@@ -34,6 +34,13 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
         let source_current=cfg.as_ref().zip(entry).is_some_and(|(u,l)|sha256_file(&root.join(&u.source_file)).is_ok_and(|h|h==l.source_sha256));
         let bridged=cfg.as_ref().is_some_and(|u|u.wrapper_file.as_ref().is_some_and(|p|root.join(p).is_file()))
             && blood_pkg_dir(root,&slug).join("port.blood").is_file();
+        let evidence=entry.and_then(|e|e.gate_receipt.as_ref()).and_then(|r|r.evidence_sha256.as_deref());
+        let read_report=|name:&str| fs::read(unit_dir(root,&slug).join(name)).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok());
+        let fuzz=read_report("fuzz.json");
+        let bench=read_report("bench.json");
+        let current_report=|r:&Value| receipt_current && evidence.is_some() && r["receipt_evidence_sha256"].as_str()==evidence;
+        let fuzz_current=fuzz.as_ref().is_some_and(|r|current_report(r) && r["divergences_found"].as_u64()==Some(0) && r["iterations"].as_u64().is_some_and(|n|n>0));
+        let bench_current=bench.as_ref().is_some_and(|r|current_report(r));
         let (status,next,reason)=if unit_dir(root,&slug).join("lift-backup.json").exists() {
             ("lifted_or_recovery","rollback","review backup and source before any further migration")
         } else if cfg.is_none() {
@@ -49,8 +56,12 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
             ("invalid_evidence","audit","review exact integrity failures; repair deliberately")
         } else if !receipt_current {
             ("needs_gate","gate","verify the current port and compiled artifact")
+        } else if !fuzz_current {
+            ("verified","fuzz","current receipt; collect differential fuzz evidence")
+        } else if !bench_current {
+            ("fuzzed","bench","fuzz evidence current; measure the migration before cut-over review")
         } else {
-            ("verified","fuzz","current receipt; run differential fuzz and benchmark before planning lift")
+            ("review_cutover","lift","evidence current; review benchmark scope, verify command and dry-run before applying")
         };
         *counts.entry(status.to_string()).or_default()+=1;
         let config:Option<&UnitConfig>=cfg.as_ref();
@@ -67,7 +78,7 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
             "status":status,"next_tool":next,"reason":reason,
             "constraints":{"recorded_cases":cases,"required_test_count":entry.map_or(0,|l|l.min_test_count),
                 "artifact_bytes":artifact_bytes,"source_current":source_current,"receipt_current":receipt_current,
-                "integrity_ok":audit.as_ref().map(|a|a.integrity_ok)},
+                "integrity_ok":audit.as_ref().map(|a|a.integrity_ok),"fuzz_current":fuzz_current,"bench_current":bench_current},
             "audit_failures":audit.map(|a|a.failures).unwrap_or_default(),
         }));
     }
