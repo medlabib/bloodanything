@@ -22,6 +22,22 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
         names.sort();
         for slug in names {if seen.insert(slug.clone()) {ordered.push(slug);}}
     }
+    // A grouped autoport stores one exact-file rollback backup at its anchor.
+    let mut rollback_anchors = BTreeMap::new();
+    for anchor in &ordered {
+        let path = unit_dir(root,anchor).join("lift-backup.json");
+        if !path.is_file() { continue; }
+        rollback_anchors.insert(anchor.clone(),anchor.clone());
+        if let Ok(bytes) = fs::read(path) {
+            if let Ok(backup) = serde_json::from_slice::<Value>(&bytes) {
+                if let Some(members) = backup["unit_slugs"].as_array() {
+                    for slug in members.iter().filter_map(Value::as_str) {
+                        if seen.contains(slug) { rollback_anchors.insert(slug.to_owned(),anchor.clone()); }
+                    }
+                }
+            }
+        }
+    }
     let mut counts:BTreeMap<String,usize>=BTreeMap::new();
     let mut rows=Vec::new();
     for slug in ordered {
@@ -50,12 +66,12 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
         let current_report=|r:&Value| receipt_current && evidence.is_some() && r["receipt_evidence_sha256"].as_str()==evidence;
         let fuzz_current=fuzz.as_ref().is_some_and(|r|current_report(r) && r["divergences_found"].as_u64()==Some(0) && r["iterations"].as_u64().is_some_and(|n|n>0));
         let bench_current=bench.as_ref().is_some_and(|r|current_report(r));
-        let (status,next,reason)=if unit_dir(root,&slug).join("lift-backup.json").exists() {
-            ("lifted_or_recovery","rollback","review backup and source before any further migration")
+        let (status,next,reason)=if rollback_anchors.contains_key(&slug) {
+            ("lifted_or_recovery","rollback","review backup and source; for a file transaction roll back the reported anchor")
         } else if cfg.is_none() {
             if candidate.is_some_and(|u|matches!(u.suitability,Suitability::Blocked|Suitability::Keep)) {
                 ("review","manual_review","candidate is blocked or recommended to stay legacy")
-            } else if auto_preview_candidate {("candidate","auto_port","typed Python candidate; preview the deterministic frontend to confirm supported syntax and range proof")}
+            } else if auto_preview_candidate {("candidate","auto_port","signature-shaped candidate; preview the deterministic frontend to confirm supported syntax and range proof")}
             else if candidate.is_some() {("candidate","register","register an analyzed unit")}
             else {("invalid","manual_review","unit config is missing or invalid")}
         } else if cases==0 || !source_current {
@@ -90,7 +106,7 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
             "target":config.map(|u|u.target).or_else(||candidate.map(|u|u.recommended_target)),
             "suitability":candidate.map(|u|u.suitability),"score":candidate.map(|u|u.score),
             "dependency_candidates":dependencies,"batch_recommended":candidate.is_some_and(|u|u.batch_recommended),
-            "status":status,"next_tool":next,"reason":reason,
+            "status":status,"next_tool":next,"reason":reason,"rollback_anchor":rollback_anchors.get(&slug),
             "constraints":{"recorded_cases":cases,"required_test_count":entry.map_or(0,|l|l.min_test_count),
                 "artifact_bytes":artifact_bytes,"source_current":source_current,"receipt_current":receipt_current,
                 "integrity_ok":audit.as_ref().map(|a|a.integrity_ok),"fuzz_current":fuzz_current,"bench_current":bench_current},

@@ -118,3 +118,24 @@ jobs:
             target/release/blood-anything rollback "$RUNNER_TEMP/autoport-js" "$slug"
             cmp "$RUNNER_TEMP/autoport-js/energy.mjs" examples/autoport-js/energy.mjs
           done
+      - name: Verify grouped Python autoport cut-over
+        if: matrix.example == 'py-json-normalizer'
+        run: |
+          target/release/blood-anything auto-port-file "$RUNNER_TEMP/autoport" static_flow.py --apply -- python3 check.py > "$RUNNER_TEMP/group-py.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="applied" and len(r["unit_slugs"])==4' "$RUNNER_TEMP/group-py.json"
+          anchor=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["rollback_anchor"])' "$RUNNER_TEMP/group-py.json")
+          target/release/blood-anything rollback "$RUNNER_TEMP/autoport" "$anchor"
+          cmp "$RUNNER_TEMP/autoport/static_flow.py" examples/autoport-int/static_flow.py
+      - name: Verify grouped TypeScript and JavaScript autoport cut-over
+        if: matrix.example == 'ts-markdown-parser'
+        run: |
+          target/release/blood-anything auto-port-file "$RUNNER_TEMP/autoport-ts" score.ts --apply -- node --experimental-strip-types check.mjs > "$RUNNER_TEMP/group-ts.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="applied" and len(r["unit_slugs"])==3' "$RUNNER_TEMP/group-ts.json"
+          target/release/blood-anything plan "$RUNNER_TEMP/autoport-ts" > "$RUNNER_TEMP/group-plan.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert len([u for u in r["units"] if u["rollback_anchor"]=="score_ts_absolutecount" and u["status"]=="lifted_or_recovery"])==3' "$RUNNER_TEMP/group-plan.json"
+          target/release/blood-anything rollback "$RUNNER_TEMP/autoport-ts" score_ts_absolutecount
+          cmp "$RUNNER_TEMP/autoport-ts/score.ts" examples/autoport-ts/score.ts
+          target/release/blood-anything auto-port-file "$RUNNER_TEMP/autoport-js" energy.mjs --apply -- node check.mjs > "$RUNNER_TEMP/group-js.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="applied" and len(r["unit_slugs"])==2' "$RUNNER_TEMP/group-js.json"
+          target/release/blood-anything rollback "$RUNNER_TEMP/autoport-js" energy_mjs_energybudget
+          cmp "$RUNNER_TEMP/autoport-js/energy.mjs" examples/autoport-js/energy.mjs

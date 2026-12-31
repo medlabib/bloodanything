@@ -80,6 +80,34 @@ The preview outputs the generated source, source hash, input domain and
 profile. Static range analysis proves representability within its model, **not**
 functional equivalence or production safety.
 
+## File-wide transaction
+
+A file may contain several eligible functions. Applying them individually
+changes the shared legacy source hash and invalidates the other pre-cut-over
+receipts. Use a single file transaction instead:
+
+```sh
+blood-anything auto-port-file . math_core.py
+blood-anything auto-port-file . math_core.py --apply -- python3 check.py
+```
+
+Preview lists eligible and refused functions without writing. Explicit apply
+re-verifies every eligible function (resuming only byte-identical managed
+ports), checks all audit/fuzz receipts together, composes guards against a
+single original document, then replaces it once. Unsupported functions remain
+untouched. The default limit is ten eligible functions; use `--limit` to raise
+it up to 100. Exceeding the limit refuses the transaction rather than silently
+applying a subset. Failed stages leave the original source unchanged and
+retain staged evidence. Failed post-edit tests restore the original file
+unless the verifier or another writer has changed it.
+
+The result includes `rollback_anchor` and `unit_slugs`. Run
+`blood-anything rollback . <rollback_anchor>` to restore the **entire file**,
+not individual members. `plan` exposes the same anchor for all group members.
+This is a file transaction, not a cross-file atomic migration. MCP exposes
+the same workflow as `auto_port_file`, with mode `preview` or `apply` and
+an explicit `verify_cmd` array for apply.
+
 ## TypeScript integer profile: `typescript-int32-v1`
 
 Requires Node.js 22+ with type stripping and a Node ESM project. Supports ASCII

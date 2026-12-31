@@ -850,7 +850,7 @@ def require(condition, message):
         raise Refusal(message)
 
 
-def guarded_typescript_source(text, fn, plan, wrapper):
+def script_guard_edits(text, fn, plan, wrapper):
     require(wrapper.endswith(".mjs"), "expected Node ESM Wasm wrapper")
     relative = os.path.relpath(wrapper, Path(plan["source_file"]).parent).replace(os.sep, "/")
     require(re.fullmatch(r"[a-zA-Z0-9_./-]+", relative), "unsupported wrapper import path")
@@ -872,13 +872,12 @@ def guarded_typescript_source(text, fn, plan, wrapper):
         f'    if ((globalThis.process?.env?.BLOOD_ANYTHING_MODE ?? "blood").toLowerCase() === "blood" && ({cond})) {{',
         f'        return {alias}{type_argument}("{plan["symbol"]}", {args});', "    }", ""])
     import_line = f'import {{ callBloodSync as {alias} }} from {json.dumps(relative)};{newline}'
-    return (import_line + text[:fn.insertion_offset] + guard + text[fn.insertion_offset:]).encode()
+    return [(0, import_line), (fn.insertion_offset, guard)]
 
 
-def guarded_source(data, fn, plan, wrapper):
-    text = data.decode("utf-8")
+def guard_edits(text, fn, plan, wrapper):
     if plan.get("lang") in ("typescript", "javascript"):
-        return guarded_typescript_source(text, fn, plan, wrapper)
+        return script_guard_edits(text, fn, plan, wrapper)
     lines = text.splitlines(keepends=True)
     body = fn.body[1:] if ast.get_docstring(fn, clean=False) is not None else fn.body
     line = body[0].lineno - 1
@@ -908,20 +907,49 @@ def guarded_source(data, fn, plan, wrapper):
         f"{indent}    from {wrapper_module} import call_blood as {alias}_call",
         f'{indent}    return {alias}_call("{plan["symbol"]}", {args})',
     ]
-    result = "".join(lines[:line]) + newline.join(guard) + newline + "".join(lines[line:])
-    ast.parse(result)
-    return result.encode()
+    return [(sum(map(len, lines[:line])), newline.join(guard) + newline)]
+
+
+def compose_guards(original, entries):
+    text = original.decode("utf-8")
+    slugs = [plan["unit_slug"] for plan, _, _ in entries]
+    require(len(slugs) == len(set(slugs)), "autoport slug collision")
+    edits = []
+    for plan, fn, wrapper in entries:
+        require(plan["source_sha256"] == sha(original), "unit source fingerprint differs")
+        edits.extend(guard_edits(text, fn, plan, wrapper))
+    # Every offset refers to the same original document. Inserting in reverse
+    # order prevents earlier inserts (including ESM imports) from shifting it.
+    for offset, insertion in sorted(edits, key=lambda e: e[0], reverse=True):
+        text = text[:offset] + insertion + text[offset:]
+    if entries[0][0]["lang"] == "python":
+        ast.parse(text)
+    return text.encode()
+
+
+def guarded_source(data, fn, plan, wrapper):
+    return compose_guards(data, [(plan, fn, wrapper)])
 
 
 def apply_guard(root, plan, fn, original, wrapper, verify_cmd, timeout):
+    return apply_guard_group(root, [(plan, fn, wrapper)], original, verify_cmd, timeout)
+
+
+def apply_guard_group(root, entries, original, verify_cmd, timeout):
+    require(bool(entries), "no verified functions to apply")
+    plan = entries[0][0]
     source = project_file(root, plan["source_file"])
-    backup = safe_path(root, f'.blood-anything/units/{plan["unit_slug"]}/lift-backup.json')
-    require(not backup.exists(), "existing rollback backup must be resolved first")
+    slugs = [p["unit_slug"] for p, _, _ in entries]
+    require(all(p["source_file"] == plan["source_file"] for p, _, _ in entries), "file transaction cannot span files")
+    backup = safe_path(root, f'.blood-anything/units/{slugs[0]}/lift-backup.json')
+    for slug in slugs:
+        require(not safe_path(root, f".blood-anything/units/{slug}/lift-backup.json").exists(), "existing rollback backup must be resolved first")
     require(source.read_bytes() == original, "source changed since preview")
-    next_bytes = guarded_source(original, fn, plan, wrapper)
+    next_bytes = compose_guards(original, entries)
     mode = source.stat().st_mode & 0o777
     payload = {"source_file": plan["source_file"], "original": original.decode("utf-8"),
-               "before_sha256": sha(original), "after_sha256": sha(next_bytes)}
+               "before_sha256": sha(original), "after_sha256": sha(next_bytes),
+               "unit_slugs": slugs, "rollback_anchor": slugs[0]}
     backup.parent.mkdir(parents=True, exist_ok=True)
     with backup.open("xb") as f:
         f.write(json.dumps(payload, ensure_ascii=False).encode())
@@ -942,6 +970,7 @@ def apply_guard(root, plan, fn, original, wrapper, verify_cmd, timeout):
             raise Refusal(f"source changed during verification; preserved edits and recovery backup {backup}")
         raise
     return {"status": "applied", "rollback_backup": str(backup.relative_to(root)),
+            "rollback_anchor": slugs[0], "unit_slugs": slugs,
             "source_sha256_after": sha(next_bytes), "guarded": True}
 
 
@@ -1027,16 +1056,16 @@ def execute(binary, root, plan, fn, original, *, apply=False, verify_cmd=(), ite
     receipt = json.loads((root / ".blood-anything/manifest.lock").read_text())["units"][slug]["gate_receipt"]
     require(receipt["evidence_sha256"] == fuzz["receipt_evidence_sha256"],
             "fuzz results do not bind to the current gate receipt")
+    wrapper = bridge["wrapper_file"]
+    if Path(wrapper).is_absolute():
+        wrapper = Path(wrapper).relative_to(root).as_posix()
+    else:
+        wrapper = Path(wrapper).as_posix()
+    require(safe_path(root, wrapper).is_file(), "missing generated wrapper")
     result = {"status": "verified", "unit_slug": slug, "profile": plan["profile"], "domain": plan["domain"],
-              "gate": gate, "fuzz": fuzz, "audit": audit, "source_modified": False}
+              "gate": gate, "fuzz": fuzz, "audit": audit, "source_modified": False, "wrapper_file": wrapper}
     if apply:
         require(sha(port_file.read_bytes()) == plan["generated_sha256"], "port changed before cut-over")
-        wrapper = bridge["wrapper_file"]
-        if Path(wrapper).is_absolute():
-            wrapper = Path(wrapper).relative_to(root).as_posix()
-        else:
-            wrapper = Path(wrapper).as_posix()
-        require(safe_path(root, wrapper).is_file(), "missing generated wrapper")
         result.update(apply_guard(root, plan, fn, original, wrapper, verify_cmd, timeout))
         result["source_modified"] = True
         result["receipt_note"] = "source changed by guarded cut-over; receipt describes pre-cut-over evidence"
@@ -1142,6 +1171,94 @@ def with_project_lock(root, action):
         lock.unlink(missing_ok=True)
 
 
+def file_plan(root, relative, limit):
+    source = project_file(root, relative)
+    original = source.read_bytes()
+    require(len(original) <= MAX_SOURCE, "source exceeds static inspection budget")
+    text = original.decode("utf-8")
+    nodes = (ast.parse(text).body if source.suffix == ".py" else
+             TypedScriptParser(text, source.suffix in (".ts", ".mts")).functions())
+    entries, refused = [], []
+    names = sorted({n.name for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))})
+    require(len(names) <= 1000, "source exceeds function scan budget")
+    for name in names:
+        try:
+            plan, fn, data = inspect(root, relative, name)
+            require(data == original, "source changed during preview")
+            entries.append((plan, fn))
+        except Refusal as exc:
+            refused.append({"symbol": name, "reason": str(exc)})
+    require(len(entries) <= limit, "eligible functions exceed limit; increase limit explicitly")
+    require(source.read_bytes() == original, "source changed during preview")
+    slugs = [p["unit_slug"] for p, _ in entries]
+    require(len(slugs) == len(set(slugs)), "autoport slug collision")
+    return entries, refused, original
+
+
+def apply_file(binary, root, entries, original, verify_cmd, iterations, timeout):
+    require(entries, "no eligible functions in file")
+    require(verify_cmd and iterations >= 100, "file apply requires at least 100 fuzz iterations and a verification command")
+    verified, guards = [], []
+    for plan, fn in entries:
+        slug = plan["unit_slug"]
+        state = safe_path(root, f".blood-anything/units/{slug}")
+        package = safe_path(root, f"blood/{slug}")
+        report = execute(binary, root, plan, fn, original, iterations=iterations,
+                         timeout=timeout, resume=state.exists() or package.exists())
+        verified.append({"unit_slug": slug, "profile": plan["profile"], "gate": report["gate"],
+                         "fuzz": report["fuzz"], "audit": report["audit"]})
+        guards.append((plan, fn, report["wrapper_file"]))
+    # Audit every receipt again once all units are staged. No legacy edits
+    # are made until every port and its shared workspace evidence are current.
+    for (plan, _, _), report in zip(guards, verified):
+        slug = plan["unit_slug"]
+        require(sha(safe_path(root, f"blood/{slug}/port.blood").read_bytes()) == plan["generated_sha256"], "generated port changed")
+        audit = run_json(binary, root, "audit", slug, "--json", timeout=timeout)
+        require(audit.get("integrity_ok") is True and audit.get("receipt_current") is True, "staged receipt is stale")
+        receipt = json.loads((root / ".blood-anything/manifest.lock").read_text())["units"][slug]["gate_receipt"]
+        require(receipt["evidence_sha256"] == report["fuzz"]["receipt_evidence_sha256"], "staged fuzz receipt changed")
+    result = apply_guard_group(root, guards, original, verify_cmd, timeout)
+    return {**result, "verified_units": verified, "source_modified": True,
+            "receipt_note": "source changed by grouped guarded cut-over; receipts describe pre-cut-over evidence"}
+
+
+def file_main(argv):
+    if "--" in argv:
+        i = argv.index("--")
+        verify_cmd, argv = argv[i+1:], argv[:i]
+    else:
+        verify_cmd = []
+    p = argparse.ArgumentParser(description="Preview or atomically apply all eligible functions in one source file")
+    p.add_argument("--file", action="store_true", required=True)
+    p.add_argument("project_root", type=Path)
+    p.add_argument("source_file")
+    p.add_argument("--bin", default="blood-anything")
+    p.add_argument("--apply", action="store_true")
+    p.add_argument("--limit", type=int, default=10)
+    p.add_argument("--iterations", type=int, default=100)
+    p.add_argument("--timeout", type=int, default=300)
+    args = p.parse_args(argv)
+    try:
+        require(1 <= args.limit <= 100 and 1 <= args.iterations <= 100000 and args.timeout > 0, "invalid file transaction budget")
+        require(bool(verify_cmd) == args.apply, "file apply requires an explicit verification command after --")
+        root = args.project_root.resolve(strict=True)
+        def run():
+            entries, refused, original = file_plan(root, args.source_file, args.limit)
+            result = {"status": "preview", "source_file": args.source_file, "source_sha256": sha(original),
+                      "eligible": [{k: plan[k] for k in ("symbol", "unit_slug", "profile")} for plan, _ in entries],
+                      "refused": refused, "source_modified": False}
+            if args.apply:
+                binary = shutil.which(args.bin) or (str(Path(args.bin).resolve()) if Path(args.bin).is_file() else None)
+                require(binary, "blood-anything CLI not found")
+                result.update(apply_file(Path(binary).resolve(), root, entries, original, verify_cmd, args.iterations, args.timeout))
+            return result
+        print(json.dumps(with_project_lock(root, run) if args.apply else run(), ensure_ascii=False, indent=2))
+        return 0
+    except (Refusal, OSError, SyntaxError, ValueError, KeyError, subprocess.SubprocessError, RecursionError) as exc:
+        print(json.dumps({"status": "refused", "reason": str(exc)}, ensure_ascii=False))
+        return 1
+
+
 def project_main(argv):
     p = argparse.ArgumentParser(description="Discover and stage supported automatic Python, TypeScript and JavaScript ports across a project")
     p.add_argument("--project", action="store_true", required=True)
@@ -1185,9 +1302,12 @@ def project_main(argv):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    # Only a dedicated option preceding the root selects project mode; a
-    # verification subprocess argument named --project must not switch modes.
-    if "--project" in argv[:argv.index("--") if "--" in argv else len(argv)]:
+    # The embedded CLI prepends --bin; mode switches only before the
+    # verification command separator, never inside a verification command.
+    options = argv[:argv.index("--") if "--" in argv else len(argv)]
+    if "--file" in options:
+        return file_main(argv)
+    if "--project" in options:
         return project_main(argv)
     verify_cmd = []
     if "--" in argv:

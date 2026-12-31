@@ -445,5 +445,79 @@ assert.equal(score(2, 3), 5);''')
         self.assertNotIn("<number>", self.file.read_text())
 
 
+class FileAutoPortTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.file = self.root / "core.py"
+        self.file.write_text("def add(x: int) -> int:\n    return x + 1\n\ndef pred(x: int) -> bool:\n    return x > 0\n\ndef unsupported(x):\n    return str(x)\n", encoding="utf-8")
+
+    def entries(self):
+        entries, refused, original = autoport.file_plan(self.root, self.file.name, 10)
+        self.assertEqual([x["symbol"] for x in refused], ["unsupported"])
+        guards = []
+        for plan, fn in entries:
+            wrapper = self.root / "blood" / plan["unit_slug"] / "wrapper.py"
+            wrapper.parent.mkdir(parents=True)
+            wrapper.write_text("def call_blood(fn, x):\n    return 123 if fn == 'add' else True\n", encoding="utf-8")
+            guards.append((plan, fn, wrapper.relative_to(self.root).as_posix()))
+        return guards, original
+
+    def test_file_preview_is_read_only_and_limit_is_fail_closed(self):
+        with self.assertRaises(autoport.Refusal):
+            autoport.file_plan(self.root, self.file.name, 1)
+        self.assertEqual(list(self.root.iterdir()), [self.file])
+        entries, refused, _ = autoport.file_plan(self.root, self.file.name, 2)
+        self.assertEqual([p["symbol"] for p, _ in entries], ["add","pred"])
+        self.assertEqual(len(refused), 1)
+        self.assertEqual(list(self.root.iterdir()), [self.file])
+
+    def test_group_cutover_one_backup_and_preserved_fallback(self):
+        guards, original = self.entries()
+        check = "import core; assert core.add(2)==123 and core.pred(-2) is True; assert core.add(2**32)==2**32+1; assert core.unsupported(3)=='3'"
+        result = autoport.apply_guard_group(self.root, guards, original, [sys.executable,"-c",check], 10)
+        self.assertEqual(result["unit_slugs"], ["core_py_add","core_py_pred"])
+        self.assertEqual(result["rollback_anchor"], "core_py_add")
+        backup = json.loads((self.root / result["rollback_backup"]).read_text(encoding="utf-8"))
+        self.assertEqual(backup["original"].encode(), original)
+        self.assertEqual(len(list((self.root / ".blood-anything").rglob("lift-backup.json"))), 1)
+
+    def test_group_failed_postcheck_restores_every_function(self):
+        guards, original = self.entries()
+        with self.assertRaises(autoport.Refusal):
+            autoport.apply_guard_group(self.root, guards, original, [sys.executable, "-c", "raise SystemExit(1)"], 10)
+        self.assertEqual(self.file.read_bytes(), original)
+        self.assertEqual(list((self.root / ".blood-anything").rglob("lift-backup.json")), [])
+
+    def test_second_failed_gate_leaves_entire_source_untouched(self):
+        entries, _, original = autoport.file_plan(self.root, self.file.name, 10)
+        with patch.object(autoport, "execute", side_effect=[
+            {"gate": {}, "fuzz": {}, "audit": {}, "wrapper_file":"blood/fake.py"},
+            autoport.Refusal("second gate failed")]):
+            with self.assertRaises(autoport.Refusal):
+                autoport.apply_file("fake", self.root, entries, original, ["unused"], 100, 10)
+        self.assertEqual(self.file.read_bytes(), original)
+        self.assertFalse((self.root / ".blood-anything").exists())
+
+    @unittest.skipUnless(shutil.which("node"), "Node required for group ESM guard")
+    def test_esm_multiple_guards_use_original_offsets(self):
+        self.file = self.root / "core.mjs"
+        self.file.write_text("export function z(x) { return x + 1; }\nexport function a(x) { return x > 0; }\n", encoding="utf-8")
+        entries, refused, original = autoport.file_plan(self.root, self.file.name, 10)
+        self.assertFalse(refused)
+        guards = []
+        for plan, fn in entries:
+            wrapper = self.root / "blood" / plan["unit_slug"] / "wrapper.mjs"
+            wrapper.parent.mkdir(parents=True)
+            wrapper.write_text("export function callBloodSync(fn,x){ return fn==='z'?123:true; }", encoding="utf-8")
+            guards.append((plan, fn, wrapper.relative_to(self.root).as_posix()))
+        check = self.root / "check.mjs"
+        check.write_text("import assert from 'node:assert/strict'; import {a,z} from './core.mjs'; assert.equal(a(-2),true); assert.equal(z(2),123); assert.equal(z(2**32),2**32+1);", encoding="utf-8")
+        result = autoport.apply_guard_group(self.root, guards, original, ["node", "check.mjs"], 20)
+        self.assertEqual(result["rollback_anchor"], "core_mjs_a")
+        self.assertEqual(self.file.read_text().count("import { callBloodSync"), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

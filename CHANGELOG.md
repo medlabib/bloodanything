@@ -2,6 +2,10 @@
 
 ## Unreleased — deterministic automatic porting
 
+- P16: Add an atomic guarded file-level transaction for multiple eligible
+  functions, shared original-source offsets and a single rollback anchor,
+  with CLI/MCP preview, all-unit evidence rechecks and planner visibility.
+
 - P15: Infer a consistent scalar result for ESM JavaScript functions, reuse
   exact-number lowering and guarded Wasm dispatch, and scan mixed-language
   projects including explicit ESM package boundaries.
