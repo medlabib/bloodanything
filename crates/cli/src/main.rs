@@ -68,7 +68,7 @@ impl From<TargetArg> for BridgeTarget {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Scan all Python functions and optionally stage a bounded batch of verified ports
+    /// Scan Python and typed TypeScript functions and optionally stage a bounded batch of verified ports
     AutoPortProject {
         project_root: PathBuf,
         #[arg(long)]
@@ -80,7 +80,7 @@ enum Commands {
         #[arg(long, default_value_t=300)]
         timeout: u64,
     },
-    /// Deterministically port a supported Python int function; defaults to read-only preview
+    /// Deterministically port a supported Python or TypeScript integer function; defaults to read-only preview
     AutoPort {
         project_root: PathBuf,
         source_file: String,

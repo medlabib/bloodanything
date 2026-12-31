@@ -2,6 +2,10 @@
 
 ## Unreleased — deterministic automatic porting
 
+- P14: Add closed typed TypeScript integer frontend, exact JavaScript arithmetic
+  and negative-zero proofs, mixed project discovery, verified Wasm workflow, and
+  guarded Node ESM cut-over with legacy fallback and exact rollback.
+
 - P13: Unroll statically bounded loops, lower fixed local collection snapshots and
   scalar rebinding, inline pure local helpers, and guard builtin runtime overrides.
 - Add an AST-based pure Python integer autotranslator with overflow range analysis,

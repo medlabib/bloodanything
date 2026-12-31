@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
@@ -294,6 +295,92 @@ class AutoPortTests(unittest.TestCase):
             autoport.execute("fake", self.root, plan, fn, original, apply=True, verify_cmd=["nope"])
         self.assertEqual(calls[-1], "audit")
         self.assertEqual(self.file.read_bytes(), original)
+
+
+class TypeScriptAutoPortTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.file = self.root / "score.ts"
+        (self.root / "package.json").write_text('{"type":"module"}')
+
+    def plan(self, body, result="number"):
+        self.file.write_text(f"export function score(x: number, y: number): {result} {{\n{body}\n}}\n")
+        return autoport.inspect(self.root, "score.ts", "score")
+
+    def test_numeric_and_boolean_frontend(self):
+        plan, _, _ = self.plan("const v = x * 3 + y; if (v < 0) { return 0; } return v;")
+        self.assertEqual((plan["profile"], plan["lang"], plan["target"]), ("typescript-int32-v1", "typescript", "wasm"))
+        self.assertIn("ba_arg_0 * 3i64", plan["generated_port"])
+        self.assertIn("from TypeScript source;", plan["generated_port"])
+        plan, _, _ = self.plan("return x >= 0 && x <= y;", "boolean")
+        self.assertEqual(plan["return_type"], "bool")
+        self.assertIn("-> bool", plan["generated_port"])
+        self.assertTrue(self.plan("if (x < 0) { return -x; } return x;")[0]["supported"])
+
+    def test_refuses_unsafe_or_unmodeled_semantics(self):
+        for body in [
+            "return x * y;", "return -x;", "return -0;", "return x * 9007199254740991;",
+            "return 9007199254740992;", "return x / y;", "return x == y;", "return x + true;",
+            "return x && y;", "return x++ + y;", "return 01;", "return 1e1;", "return 1.5;",
+            "return\nx;", "return\u2028x;", "const x = y; return x;", "let v = x; return v;",
+            "return helper(x);", "if (x) { return x; } return y;", "if (x > 0) { return x; }",
+            "const q = x; const q = y; return q;", "const q = y + x; return q + missing;",
+            "return x; return y;", "return x; } export function score(x: number): number { return x;",
+        ]:
+            with self.subTest(body=body), self.assertRaises(autoport.Refusal):
+                self.plan(body)
+
+    def test_module_requires_closed_esm_grammar(self):
+        for source in [
+            "function score(x: number): number { return x; }",
+            "export function score(x: number = 1): number { return x; }",
+            "export async function score(x: number): number { return x; }",
+            "export function score(x: number): number { return x; } score = other;",
+            "export function score(x: number): number { return x; } import foo from 'foo';",
+            "export function score(x: number): number { return x; } export function other(): string { return 'a'; }",
+        ]:
+            with self.subTest(source=source):
+                self.file.write_text(source)
+                with self.assertRaises(autoport.Refusal):
+                    autoport.inspect(self.root, "score.ts", "score")
+
+    def test_mixed_project_discovery(self):
+        self.plan("return x + y;")
+        (self.root / "legacy.py").write_text("def add(x: int) -> int:\n    return x + 1\n")
+        (self.root / "ignore.d.ts").write_text("unmodeled")
+        report = autoport.project_candidates(self.root)
+        self.assertEqual(report["functions_considered"], 2)
+        self.assertEqual({x["profile"] for x in report["candidates"]}, {autoport.PROFILE, autoport.TS_PROFILE})
+        self.assertTrue(all(x["status"] == "eligible" for x in report["candidates"]))
+
+    @unittest.skipUnless(shutil.which("node"), "Node required for typed cut-over execution")
+    def test_guard_real_node_dispatch_and_legacy_edge_cases(self):
+        supported = subprocess.run(["node", "--version"], capture_output=True, text=True)
+        if int(supported.stdout.strip().lstrip("v").split(".")[0]) < 22:
+            self.skipTest("Node 22+ required for TypeScript stripping")
+        plan, fn, original = self.plan("return x + y;")
+        wrapper = self.root / "blood" / "fake.mjs"
+        wrapper.parent.mkdir()
+        wrapper.write_text("export function callBloodSync(fn, ...args) { return 1234567; }")
+        check = self.root / "check.mjs"
+        check.write_text('''import assert from "node:assert/strict";
+import { score } from "./score.ts";
+assert.equal(score(2, 3), 1234567);
+assert.equal(score(2147483648, 3), 2147483651);
+assert.ok(Object.is(score(-0, -0), -0));
+assert.ok(Number.isNaN(score(NaN, 1)));
+assert.equal(score(0.5, 1), 1.5);
+assert.equal(score("2", 3), "23");
+assert.equal(score(true, 3), 4);
+process.env.BLOOD_ANYTHING_MODE = "legacy";
+assert.equal(score(2, 3), 5);''')
+        result = autoport.apply_guard(self.root, plan, fn, original, "blood/fake.mjs",
+            ["node", "--experimental-strip-types", "check.mjs"], 20)
+        self.assertEqual(result["status"], "applied")
+        backup = json.loads((self.root / result["rollback_backup"]).read_text())
+        self.assertEqual(backup["original"].encode(), original)
 
 
 if __name__ == "__main__":

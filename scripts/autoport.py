@@ -1,4 +1,4 @@
-"""Conservative deterministic Python-to-Blood autoport, with evidence-gated cut-over.
+"""Conservative deterministic Python/TypeScript-to-Blood autoport, with evidence-gated cut-over.
 
 The compiler accepts only an explicitly typed, side-effect-free integer subset.
 It never imports the source during preview. Verification executes trusted legacy
@@ -432,13 +432,219 @@ class Translator:
         return f"fn ba_core({signature}) -> {self.result_type} {{\n" + "\n".join(lines) + "\n}\n"
 
 
+TS_PROFILE = "typescript-int32-v1"
+JS_MAX_SAFE = 2**53 - 1
+# Restrict lexical syntax rather than accepting arbitrary JavaScript via text substitution.
+TS_TOKEN = re.compile(r"\s+|//[^\r\n]*|/\*[\s\S]*?\*/|===|!==|<=|>=|&&|\|\||\+\+|--|[A-Za-z_$][A-Za-z0-9_$]*|[0-9]+|[{}():;,=+*!<>-]")
+TS_RESERVED = set("""abstract any as async await bigint boolean break case catch class const
+continue debugger declare default delete do else enum export extends false finally for
+from function get globalThis if implements import in infer instanceof interface is keyof
+let module namespace never new null number object of package private protected public
+readonly require return set static string super switch symbol this throw true try type
+typeof undefined unique unknown var void while with yield arguments eval""".split())
+
+
+class TypedScriptParser:
+    """A closed, deliberately small ESM TypeScript grammar; never runs source text."""
+    def __init__(self, source):
+        if not source.isascii() or any(ord(c) < 32 and c not in "\t\r\n" for c in source):
+            raise Refusal("TypeScript v1 requires ASCII source with ordinary line endings")
+        self.tokens = []
+        i, line = 0, 1
+        while i < len(source):
+            match = TS_TOKEN.match(source, i)
+            if not match:
+                raise Refusal(f"line {line}: unsupported TypeScript token")
+            token = match.group()
+            if not (token.isspace() or token.startswith(("//", "/*"))):
+                self.tokens.append((token, i, line))
+                if len(self.tokens) > 16000:
+                    raise Refusal("TypeScript token budget exceeded")
+            line += token.count("\n") + token.count("\r") - token.count("\r\n")
+            i = match.end()
+        self.tokens.append(("<eof>", len(source), line))
+        self.i = 0
+        self.names = set()
+
+    def peek(self):
+        return self.tokens[self.i][0]
+
+    def error(self, why):
+        raise Refusal(f"line {self.tokens[self.i][2]}: {why}")
+
+    def take(self, expected=None):
+        token, offset, line = self.tokens[self.i]
+        if token == "<eof>" or (expected is not None and token != expected):
+            self.error(f"expected {expected or 'token'}, found {token}")
+        self.i += 1
+        return token, offset, line
+
+    def accept(self, expected):
+        if self.peek() == expected:
+            self.take()
+            return True
+        return False
+
+    def name(self):
+        token, _, _ = self.take()
+        if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*", token) or token in TS_RESERVED:
+            self.error("expected a non-reserved ASCII identifier")
+        return token
+
+    def bind(self, name):
+        if name in self.names:
+            self.error("duplicate or shadowed declaration")
+        self.names.add(name)
+
+    def expression(self, min_precedence=0):
+        token, _, line = self.take()
+        if token == "(":
+            left = self.expression()
+            self.take(")")
+        elif token in ("!", "-", "+"):
+            op = {"!": ast.Not, "-": ast.USub, "+": ast.UAdd}[token]
+            left = ast.UnaryOp(op=op(), operand=self.expression(7), lineno=line)
+        elif token in ("true", "false"):
+            left = ast.Constant(value=token == "true", lineno=line)
+        elif token.isascii() and token.isdecimal():
+            if len(token) > 16 or (len(token) > 1 and token[0] == "0"):
+                self.error("only exact unpadded decimal integer literals are supported")
+            left = ast.Constant(value=int(token), lineno=line)
+        elif re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*", token) and token not in TS_RESERVED:
+            left = ast.Name(id=token, ctx=ast.Load(), lineno=line)
+        else:
+            self.error("unsupported TypeScript expression")
+        ops = {"||": (1, ast.Or), "&&": (2, ast.And),
+               "===": (3, ast.Eq), "!==": (3, ast.NotEq),
+               "<": (4, ast.Lt), ">": (4, ast.Gt), "<=": (4, ast.LtE), ">=": (4, ast.GtE),
+               "+": (5, ast.Add), "-": (5, ast.Sub), "*": (6, ast.Mult)}
+        while self.peek() in ops and ops[self.peek()][0] >= min_precedence:
+            operator, _, line = self.take()
+            precedence, kind = ops[operator]
+            right = self.expression(precedence + 1)
+            if issubclass(kind, ast.cmpop):
+                left = ast.Compare(left=left, ops=[kind()], comparators=[right], lineno=line)
+            elif issubclass(kind, ast.boolop):
+                left = ast.BoolOp(op=kind(), values=[left, right], lineno=line)
+            else:
+                left = ast.BinOp(left=left, op=kind(), right=right, lineno=line)
+        return left
+
+    def block(self):
+        _, offset, _ = self.take("{")
+        body = []
+        while self.peek() != "}":
+            token, _, line = self.take()
+            if token == "return":
+                # JavaScript automatic semicolon insertion makes a newline after return semantic.
+                if self.tokens[self.i][2] != line:
+                    self.error("return expression must start on the same line")
+                value = self.expression()
+                self.take(";")
+                body.append(ast.Return(value=value, lineno=line))
+            elif token == "const":
+                name = self.name()
+                self.bind(name)
+                self.take("=")
+                value = self.expression()
+                self.take(";")
+                body.append(ast.Assign(targets=[ast.Name(id=name, ctx=ast.Store())], value=value, lineno=line))
+            elif token == "if":
+                self.take("(")
+                condition = self.expression()
+                self.take(")")
+                yes, _ = self.block()
+                no = self.block()[0] if self.accept("else") else []
+                body.append(ast.If(test=condition, body=yes, orelse=no, lineno=line))
+            else:
+                self.error(f"unsupported statement {token}")
+        self.take("}")
+        if not body:
+            self.error("empty blocks are unsupported")
+        return body, offset + 1
+
+    def functions(self):
+        functions = []
+        seen = set()
+        while self.peek() != "<eof>":
+            self.take("export")
+            _, _, line = self.take("function")
+            symbol = self.name()
+            if symbol in seen:
+                self.error("duplicate exported function")
+            seen.add(symbol)
+            self.names = set()
+            self.take("(")
+            params = []
+            if self.peek() != ")":
+                while True:
+                    name = self.name()
+                    self.bind(name)
+                    self.take(":")
+                    self.take("number")
+                    params.append(ast.arg(arg=name, annotation=ast.Name(id="int")))
+                    if not self.accept(","):
+                        break
+            self.take(")")
+            self.take(":")
+            result, _, _ = self.take()
+            if result not in ("number", "boolean"):
+                self.error("return type must be number or boolean")
+            body, insertion = self.block()
+            fn = ast.FunctionDef(name=symbol, args=ast.arguments(posonlyargs=[], args=params,
+                vararg=None, kwonlyargs=[], kw_defaults=[], kwarg=None, defaults=[]),
+                returns=ast.Name(id="int" if result == "number" else "bool"),
+                body=body, decorator_list=[], lineno=line)
+            fn.insertion_offset = insertion
+            functions.append(fn)
+        return functions
+
+
+class TypedScriptTranslator(Translator):
+    """Reuse scalar lowering, but prove exact IEEE-754 integer operations and no -0."""
+    def exact(self, node, pair):
+        _, bounds = pair
+        if bounds is not None and not -JS_MAX_SAFE <= bounds[0] <= bounds[1] <= JS_MAX_SAFE:
+            fail(node, "cannot prove exact JavaScript safe-integer arithmetic")
+        return pair
+
+    def binary(self, node, op_node, a, ab, b, bb):
+        if isinstance(op_node, ast.Mult) and ab is not None and bb is not None:
+            if (ab[0] < 0 and bb[0] <= 0 <= bb[1]) or (bb[0] < 0 and ab[0] <= 0 <= ab[1]):
+                fail(node, "multiplication may yield JavaScript negative zero")
+        return self.exact(node, super().binary(node, op_node, a, ab, b, bb))
+
+    def expr(self, node, env):
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            code, bounds = self.expr(node.operand, env)
+            if bounds is None or bounds[0] <= 0 <= bounds[1]:
+                fail(node, "unary minus may yield JavaScript negative zero")
+            return self.exact(node, (f"(-{code})", (-bounds[1], -bounds[0])))
+        return self.exact(node, super().expr(node, env))
+
+    def lower(self):
+        fn = self.fn
+        args = fn.args.args
+        if not 1 <= len(args) <= MAX_PARAMS:
+            fail(fn, f"expected 1–{MAX_PARAMS} positional number parameters")
+        self.result_type = "bool" if fn.returns.id == "bool" else "i64"
+        env = {a.arg: (f"ba_arg_{i}", (PROOF_MIN, PROOF_MAX)) for i, a in enumerate(args)}
+        lines, terminal = self.statements(fn.body, env)
+        if not terminal:
+            fail(fn, "not all paths return a supported scalar")
+        if sum(map(len, lines)) > 250000:
+            fail(fn, "generated source budget exceeded")
+        signature = ", ".join(f"ba_arg_{i}: i64" for i in range(len(args)))
+        return f"fn ba_core({signature}) -> {self.result_type} {{\n" + "\n".join(lines) + "\n}\n"
+
+
 def project_file(root, relative):
     p = Path(relative)
     if p.is_absolute() or not p.parts or any(x == ".." for x in p.parts):
         raise Refusal("source must be a project-relative file")
     file = (root / p).resolve(strict=True)
-    if not file.is_file() or not file.is_relative_to(root) or file.suffix != ".py":
-        raise Refusal("source must be a Python file inside the project")
+    if not file.is_file() or not file.is_relative_to(root) or file.suffix not in (".py", ".ts"):
+        raise Refusal("source must be a Python or TypeScript file inside the project")
     if file != root / p:
         raise Refusal("symlinked source paths are unsupported")
     return file
@@ -465,11 +671,11 @@ def slug_for(unit_id):
     return slug
 
 
-def port_source(slug, symbol, count, core, return_type):
+def port_source(slug, symbol, count, core, return_type, language="Python"):
     # JSON decoding and encoding mirror the existing native C tile-budget showcase.
     error = 'fail PortError { error_type: "ArgumentError", message: "integer arguments required" }'
     lines = [
-        "// Deterministically lowered from Python source; never derived from test outcomes.",
+        f"// Deterministically lowered from {language} source; never derived from test outcomes.",
         f"namespace ba.{slug};", "", "@derive(Eq, Show)", "pub struct PortError {",
         "    pub error_type: str", "    pub message: str", "}", "", core,
         "pub fn dispatch(fn_name: str, args_json: str) -> str fails { PortError } {",
@@ -500,6 +706,13 @@ def inspect(root, source, symbol):
     if len(data) > MAX_SOURCE:
         raise Refusal("source exceeds static inspection budget")
     text = data.decode("utf-8")
+    if file.suffix == ".ts":
+        matches = [fn for fn in TypedScriptParser(text).functions() if fn.name == symbol]
+        if len(matches) != 1:
+            raise Refusal("expected one exported typed function")
+        fn = matches[0]
+        translator = TypedScriptTranslator(fn)
+        return make_plan(root, file, data, fn, translator, TS_PROFILE, "typescript", "wasm")
     tree = ast.parse(text, filename=str(file))
     matches = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == symbol]
     if len(matches) != 1 or not isinstance(matches[0], ast.FunctionDef):
@@ -518,13 +731,18 @@ def inspect(root, source, symbol):
                for n in ast.walk(stmt)):
             raise Refusal("symbol may be rebound outside its declaration")
     translator = Translator(fn, module_bindings(tree))
+    return make_plan(root, file, data, fn, translator, PROFILE, "python", "native")
+
+
+def make_plan(root, file, data, fn, translator, profile, lang, target):
+    symbol = fn.name
     core = translator.lower()
     relative = file.relative_to(root).as_posix()
     unit_id = f"{relative}::{symbol}"
     slug = slug_for(unit_id)
     params = [a.arg for a in fn.args.args]
-    port = port_source(slug, symbol, len(params), core, translator.result_type)
-    return ({"supported": True, "profile": PROFILE, "unit_id": unit_id, "unit_slug": slug,
+    port = port_source(slug, symbol, len(params), core, translator.result_type, "TypeScript" if lang == "typescript" else "Python")
+    return ({"supported": True, "profile": profile, "lang": lang, "target": target, "unit_id": unit_id, "unit_slug": slug,
              "source_file": relative, "source_sha256": sha(data), "symbol": symbol,
              "parameters": params, "builtin_guards": sorted(translator.builtin_guards), "return_type": translator.result_type, "domain": {"min": MIN_INPUT, "max": MAX_INPUT},
              "generated_sha256": sha(port.encode()), "generated_port": port,
@@ -589,8 +807,34 @@ def require(condition, message):
         raise Refusal(message)
 
 
+def guarded_typescript_source(text, fn, plan, wrapper):
+    require(wrapper.endswith(".mjs"), "expected Node ESM Wasm wrapper")
+    relative = os.path.relpath(wrapper, Path(plan["source_file"]).parent).replace(os.sep, "/")
+    require(re.fullmatch(r"[a-zA-Z0-9_./-]+", relative), "unsupported wrapper import path")
+    if not relative.startswith("."):
+        relative = "./" + relative
+    alias = "__ba_auto_" + plan["unit_slug"]
+    require(alias not in text, "automation alias collides with source")
+    # Avoid coercion, fractional numbers, NaN, infinities and -0. Do not rely on
+    # mutable Number.isSafeInteger or Object.is for the runtime domain check.
+    cond = " && ".join(
+        f'typeof {p} === "number" && {p} >= {MIN_INPUT} && {p} <= {MAX_INPUT} && '
+        f'{p} % 1 === 0 && ({p} !== 0 || 1 / {p} > 0)' for p in plan["parameters"])
+    args = ", ".join(plan["parameters"])
+    result = "number" if plan["return_type"] == "i64" else "boolean"
+    newline = "\r\n" if "\r\n" in text else "\n"
+    guard = newline.join([
+        "", "    // blood-anything: verified bounded port; retain original outside domain.",
+        f'    if ((globalThis.process?.env?.BLOOD_ANYTHING_MODE ?? "blood").toLowerCase() === "blood" && ({cond})) {{',
+        f'        return {alias}<{result}>("{plan["symbol"]}", {args});', "    }", ""])
+    import_line = f'import {{ callBloodSync as {alias} }} from {json.dumps(relative)};{newline}'
+    return (import_line + text[:fn.insertion_offset] + guard + text[fn.insertion_offset:]).encode()
+
+
 def guarded_source(data, fn, plan, wrapper):
     text = data.decode("utf-8")
+    if plan.get("lang") == "typescript":
+        return guarded_typescript_source(text, fn, plan, wrapper)
     lines = text.splitlines(keepends=True)
     body = fn.body[1:] if ast.get_docstring(fn, clean=False) is not None else fn.body
     line = body[0].lineno - 1
@@ -698,16 +942,17 @@ def execute(binary, root, plan, fn, original, *, apply=False, verify_cmd=(), ite
         check_source()
         return result
 
-    invoke("analyze", "--lang", "python", "--json")
+    invoke("analyze", "--json")
     cfg = invoke("register", plan["unit_id"])
     require(cfg.get("unit_slug", cfg.get("slug")) == slug and cfg.get("unit_id") == plan["unit_id"]
-            and cfg.get("source_file") == plan["source_file"] and cfg.get("lang") == "python"
-            and cfg.get("target") == "native" and not cfg.get("is_stateful")
+            and cfg.get("source_file") == plan["source_file"] and cfg.get("lang") == plan["lang"]
+            and cfg.get("target") == plan["target"] and not cfg.get("is_stateful")
             and not cfg.get("detected_effects") and len(cfg.get("functions", [])) == 1,
             "registered unit does not match the pure static plan")
     signature = cfg["functions"][0]
     require(signature["name"] == plan["symbol"] and [p["name"] for p in signature["params"]] == plan["parameters"]
-            and all(p["blood_type"] == "i64" for p in signature["params"]) and signature["return_blood_type"] == plan["return_type"],
+            and all(p["blood_type"] == ("f64" if plan["lang"] == "typescript" else "i64") for p in signature["params"])
+            and signature["return_blood_type"] == ("f64" if plan["lang"] == "typescript" and plan["return_type"] == "i64" else plan["return_type"]),
             "recording signature differs from translated signature")
     rows = input_rows(plan["symbol"], len(plan["parameters"]))
     inputs = state / "autoport-inputs.jsonl"
@@ -735,7 +980,7 @@ def execute(binary, root, plan, fn, original, *, apply=False, verify_cmd=(), ite
     receipt = json.loads((root / ".blood-anything/manifest.lock").read_text())["units"][slug]["gate_receipt"]
     require(receipt["evidence_sha256"] == fuzz["receipt_evidence_sha256"],
             "fuzz results do not bind to the current gate receipt")
-    result = {"status": "verified", "unit_slug": slug, "profile": PROFILE, "domain": plan["domain"],
+    result = {"status": "verified", "unit_slug": slug, "profile": plan["profile"], "domain": plan["domain"],
               "gate": gate, "fuzz": fuzz, "audit": audit, "source_modified": False}
     if apply:
         require(sha(port_file.read_bytes()) == plan["generated_sha256"], "port changed before cut-over")
@@ -767,7 +1012,7 @@ def project_candidates(root, file_limit=500, unit_limit=1000):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
                          and not (Path(directory) / d).is_symlink())
         for name in sorted(names):
-            if not name.endswith(".py") or name.startswith("test_") or name.endswith("_test.py"):
+            if not name.endswith((".py", ".ts")) or name.startswith("test_") or name.endswith(("_test.py", ".test.ts", ".spec.ts", ".d.ts")):
                 continue
             if scanned >= file_limit or considered >= unit_limit:
                 truncated = True
@@ -780,12 +1025,13 @@ def project_candidates(root, file_limit=500, unit_limit=1000):
             try:
                 if source.stat().st_size > MAX_SOURCE:
                     raise Refusal("source exceeds static inspection budget")
-                tree = ast.parse(source.read_text(encoding="utf-8"))
+                text = source.read_text(encoding="utf-8")
+                functions = TypedScriptParser(text).functions() if source.suffix == ".ts" else ast.parse(text).body
             except (OSError, SyntaxError, UnicodeError, Refusal, RecursionError) as exc:
                 candidates.append({"source_file": relative, "symbol": None,
                                    "status": "refused", "reason": str(exc)})
                 continue
-            for fn in tree.body:
+            for fn in functions:
                 if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     continue
                 if considered >= unit_limit:
@@ -810,7 +1056,7 @@ def project_candidates(root, file_limit=500, unit_limit=1000):
                 break
         if truncated:
             break
-    return {"profile": PROFILE, "files_scanned": scanned, "functions_considered": considered,
+    return {"profile": PROFILE, "profiles": [PROFILE, TS_PROFILE], "files_scanned": scanned, "functions_considered": considered,
             "truncated": truncated, "file_limit": file_limit, "unit_limit": unit_limit,
             "candidates": candidates}
 
@@ -849,7 +1095,7 @@ def with_project_lock(root, action):
 
 
 def project_main(argv):
-    p = argparse.ArgumentParser(description="Discover and stage supported automatic Python ports across a project")
+    p = argparse.ArgumentParser(description="Discover and stage supported automatic Python and TypeScript ports across a project")
     p.add_argument("--project", action="store_true", required=True)
     p.add_argument("project_root", type=Path)
     p.add_argument("--bin", default="blood-anything")

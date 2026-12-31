@@ -40,13 +40,13 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
         let bench=read_report("bench.json");
         let autoport_marker=unit_dir(root,&slug).join("autoport.json");
         let autoport=autoport_marker.exists() || fs::read_to_string(blood_pkg_dir(root,&slug).join("port.blood"))
-            .is_ok_and(|s|s.starts_with("// Deterministically lowered from Python source;"));
-        let auto_preview_candidate=candidate.is_some_and(|u|u.lang==SourceLang::Python
+            .is_ok_and(|s|s.starts_with("// Deterministically lowered from Python source;") || s.starts_with("// Deterministically lowered from TypeScript source;"));
+        let auto_preview_candidate=candidate.is_some_and(|u|matches!(u.lang, SourceLang::Python | SourceLang::TypeScript)
             && u.detected_effects.is_empty() && u.functions.len()==1
             && u.functions.iter().all(|f| !f.is_async && !f.is_method && !f.can_throw
                 && (1..=6).contains(&f.params.len())
-                && f.params.iter().all(|p|p.blood_type=="i64")
-                && matches!(f.return_blood_type.as_str(),"i64"|"bool")));
+                && f.params.iter().all(|p|p.blood_type == if u.lang == SourceLang::Python {"i64"} else {"f64"})
+                && (f.return_blood_type == "bool" || f.return_blood_type == if u.lang == SourceLang::Python {"i64"} else {"f64"})));
         let current_report=|r:&Value| receipt_current && evidence.is_some() && r["receipt_evidence_sha256"].as_str()==evidence;
         let fuzz_current=fuzz.as_ref().is_some_and(|r|current_report(r) && r["divergences_found"].as_u64()==Some(0) && r["iterations"].as_u64().is_some_and(|n|n>0));
         let bench_current=bench.as_ref().is_some_and(|r|current_report(r));

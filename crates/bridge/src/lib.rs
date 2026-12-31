@@ -117,7 +117,10 @@ pub fn scaffold_bridge(
             let p = pkg_dir.join(format!("ba_{}_wasm.mjs", unit.slug));
             let dts = pkg_dir.join(format!("ba_{}_wasm.d.ts", unit.slug));
             write_atomic(&p, generate_ts_wasm_wrapper(&unit).as_bytes())?;
-            write_atomic(&dts, generate_ts_wasm_dts(&unit).as_bytes())?;
+            let declarations = generate_ts_wasm_dts(&unit);
+            write_atomic(&dts, declarations.as_bytes())?;
+            // NodeNext resolves .mjs imports to .d.mts rather than .d.ts.
+            write_atomic(&pkg_dir.join(format!("ba_{}_wasm.d.mts", unit.slug)), declarations.as_bytes())?;
             p
         }
         (SourceLang::Go, BridgeTarget::Native) => {

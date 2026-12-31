@@ -999,11 +999,11 @@ fn tool_definitions() -> Vec<Value> {
     unit_props["unit_slug"] = json!({ "type": "string", "description": "Migrated unit slug." });
 
     vec![
-        json!({"name":"auto_port_project","description":"Scan a bounded project for supported Python automatic ports without importing code. Explicit verify stages eligible new units sequentially, never cuts over callers, and reports partial failures.",
+        json!({"name":"auto_port_project","description":"Scan a bounded project for supported Python and typed TypeScript automatic ports without importing code. Explicit verify stages eligible new units sequentially, never cuts over callers, and reports partial failures.",
             "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"verify":{"type":"boolean","default":false},
                 "limit":{"type":"integer","minimum":1,"maximum":100},"iterations":{"type":"integer","minimum":1,"maximum":100000}},
                 "required":["project_root"]}}),
-        json!({"name":"auto_port","description":"Automatically translate an eligible pure Python int function into Blood. Preview is read-only. Verify records real legacy behavior, gates and fuzzes; apply requires a trusted verify_cmd and keeps legacy fallback outside the signed-i32 profile. Unsupported code is refused.",
+        json!({"name":"auto_port","description":"Automatically translate an eligible pure Python int or typed TypeScript number function into Blood. Preview is read-only. Verify records real legacy behavior, gates and fuzzes; apply requires a trusted verify_cmd and keeps legacy fallback outside the signed-i32 profile. Unsupported code is refused.",
             "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"source_file":{"type":"string"},"symbol":{"type":"string"},
                 "mode":{"type":"string","enum":["preview","verify","apply"],"default":"preview"},"resume":{"type":"boolean"},
                 "iterations":{"type":"integer","minimum":1,"maximum":100000},"verify_cmd":{"type":"array","minItems":1,"items":{"type":"string"}}},

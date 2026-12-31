@@ -38,9 +38,9 @@
 
 ## Automatic porting (experimental)
 
-The deterministic Python frontend can automatically preview, generate, record,
+The deterministic Python and typed TypeScript frontends can automatically preview, generate, record,
 verify and fuzz eligible pure integer-input functions with integer or boolean results, with opt-in guarded cut-over.
-It does not translate unsupported constructs or claim arbitrary Python coverage.
+It does not translate unsupported constructs or claim arbitrary language coverage.
 
 ```sh
 blood-anything auto-port-project .
@@ -52,7 +52,7 @@ blood-anything auto-port . math_core.py weighted_score --apply --resume -- pytho
 ```
 
 See the [automatic porting guide](docs/automatic-porting.md) and
-[reproducible showcase](examples/autoport-int/). Other languages still use the
+reproducible [Python](examples/autoport-int/) and [TypeScript](examples/autoport-ts/) showcases. Other languages still use the
 existing agent/manual porting and oracle workflows.
 
 ## What it does

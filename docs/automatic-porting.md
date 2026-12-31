@@ -1,7 +1,7 @@
 # Automatic porting (experimental)
 
-BloodAnything now has a deterministic Python frontend that lowers a conservative
-typed subset into Blood and runs the same evidence workflow used for manual ports.
+BloodAnything now has deterministic Python and TypeScript frontends that lower conservative
+typed subsets into Blood and runs the same evidence workflow used for manual ports.
 It does not use an LLM or learn expected answers from fixtures.
 
 ## One command
@@ -33,7 +33,7 @@ blood-anything auto-port-project .
 blood-anything auto-port-project . --verify --limit 10
 ```
 
-The project scan is read-only by default. It walks Python source files (excluding
+The project scan is read-only by default. It walks Python and TypeScript source files (excluding
 build, generated, test and hidden directories), classifies top-level functions
 as eligible, refused with a reason, or existing migration state, and returns
 aggregate counts and bounded candidate rows. Scanning is capped at 500 files
@@ -74,11 +74,42 @@ same scan/batch through `auto_port_project` (`project_root`, `verify`, `limit`,
   trusted Python builtin. Runtime overrides fall back to the original body.
 - All paths must return. Unbounded loops, general calls, mutation, global reads,
   decorators, methods, defaults, generics, exceptions, dynamic typing, I/O,
-  other languages and unproven arithmetic are refused with a reason.
+  unproven arithmetic are refused with a reason.
 
 The preview outputs the generated source, source hash, input domain and
 profile. Static range analysis proves representability within its model, **not**
 functional equivalence or production safety.
+
+## TypeScript integer profile: `typescript-int32-v1`
+
+Requires Node.js 22+ with type stripping and a Node ESM project. Supports ASCII
+`.ts` modules consisting solely of named exported synchronous functions with
+one to six explicit `number` parameters and `number` or `boolean` results.
+Functions may use integer literals, arithmetic `+`, `-`, `*`, strict integer
+comparisons, explicit boolean conditions, local `const` declarations with
+inferred types and braced `if/else` with explicit semicolons on declarations
+and returns. A restricted grammar rejects imports, effects, global references,
+mutations, calls, loops, division, loose equality and implicit coercion.
+Unsupported syntax anywhere in a file can cause the file to be refused.
+
+The numeric proof bounds every intermediate to an exact JavaScript
+safe integer, including the fuzzer halo, and rejects potential negative zero
+(e.g. `-x` without a nonzero proof, or a product of possibly negative and
+possibly zero operands). This intentionally refuses some valid arithmetic.
+Guarded apply uses the generated synchronous Node Wasm wrapper, checks
+`typeof`, integrality, signed-i32 bounds and negative zero, and retains the
+original body for all other inputs. It does not implement browser, CommonJS,
+general floating point, untyped JS or TypeScript type-system semantics.
+
+```sh
+blood-anything auto-port . score.ts weightedScore
+blood-anything auto-port . score.ts weightedScore --verify
+blood-anything auto-port . score.ts weightedScore --apply --resume -- node --experimental-strip-types check.mjs
+blood-anything rollback . score_ts_weightedscore
+```
+
+The [TypeScript showcase](../examples/autoport-ts/) includes numerical and
+boolean results plus signed-zero-sensitive fallback tests.
 
 ## Verify and guarded apply
 
@@ -90,8 +121,10 @@ empty corpus, failed compiler, partial fuzz run, divergence or stale receipt.
 
 Apply requires at least 100 fuzz iterations and an explicit trusted post-edit
 test command. It inserts a domain guard before the original body (after any
-docstring). Exact in-profile ints take the Blood ABI; other values including bool,
-int subclasses, floats and larger Python ints use the original function.
+Python docstring). Exact in-profile numbers take the Blood ABI; out-of-profile
+inputs use the original function. Python bool, int subclasses, floats and
+larger ints are excluded from the Python profile; the TypeScript profile also
+excludes negative zero and non-number values.
 `BLOOD_ANYTHING_MODE=legacy` (or any mode other than blood) also uses the original
 body. Application verification runs with blood mode enabled. Bridge import or
 runtime errors surface instead of being silently swallowed.
