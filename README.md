@@ -36,6 +36,22 @@
 
 `blood-anything` lets you port a codebase to Blood one function or module at a time while keeping legacy callers working. The idea comes from `erkamyaman/rust-anything`. It records legacy inputs, outputs, errors, and effect traces, scaffolds Blood packages with SHA-256-locked FFI shims and `provide {}` harnesses, checks every port through a 5-stage verifier, fuzzes for edge-case drift, measures comparable latency with explicitly scoped reports, and supports guarded cut-over of eligible legacy functions only after a current passing receipt exists.
 
+## Automatic porting (experimental)
+
+The deterministic Python frontend can automatically preview, generate, record,
+verify and fuzz eligible pure integer functions, with opt-in guarded cut-over.
+It does not translate unsupported constructs or claim arbitrary Python coverage.
+
+```sh
+blood-anything auto-port . math_core.py weighted_score
+blood-anything auto-port . math_core.py weighted_score --verify
+blood-anything auto-port . math_core.py weighted_score --apply --resume -- python3 check.py
+```
+
+See the [automatic porting guide](docs/automatic-porting.md) and
+[reproducible showcase](examples/autoport-int/). Other languages still use the
+existing agent/manual porting and oracle workflows.
+
 ## What it does
 
 - Rust host harness across 11 crates. Compiler version details stay inside `crates/blood-syntax` and `crates/blood-codegen`, so Blood pre-alpha changes do not spill across the rest of the codebase.
@@ -211,7 +227,7 @@ Run the stateless MCP `2026-07-28` server over stdio or HTTP:
 ./target/release/blood-anything mcp --http 127.0.0.1:8787
 ```
 
-It exposes `doctor`, `analyze`, `plan`, `register`, `register_adapter`, `record`, `bridge`, `audit`, `gate`, `fuzz`, `bench`, `lift`, `rollback`, and `cockpit`, plus `io.modelcontextprotocol/tasks`, `ui://blood-anything/cockpit`, and `io.modelcontextprotocol/skills` with live `blood guide` cards and SHA-256 manifests. See [`docs/mcp-and-skills.md`](docs/mcp-and-skills.md).
+It exposes `auto_port`, `doctor`, `analyze`, `plan`, `register`, `register_adapter`, `record`, `bridge`, `audit`, `gate`, `fuzz`, `bench`, `lift`, `rollback`, and `cockpit`, plus `io.modelcontextprotocol/tasks`, `ui://blood-anything/cockpit`, and `io.modelcontextprotocol/skills` with live `blood guide` cards and SHA-256 manifests. See [`docs/mcp-and-skills.md`](docs/mcp-and-skills.md).
 
 ## Documentation
 

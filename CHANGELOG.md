@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — deterministic automatic porting
+
+- Add an AST-based pure Python integer autotranslator with overflow range analysis,
+  read-only preview, deterministic corpus generation, real gate/fuzz/audit
+  orchestration and explicit guarded cut-over with rollback.
+- Bundle the frontend in CLI and MCP; refuse unsupported code and stale evidence.
+- Add offline regression tests and pinned Blood compiler end-to-end CI.
+- Preserve exact checked-out bytes for locked fixtures on Windows and correct
+  the release workflow's YAML architecture check.
+
 ## 0.2.0 — migration integrity and agent workflow
 
 - P1: Evidence audits and current, evidence-bound gate receipts; failed verification cannot leave an old passing receipt active.

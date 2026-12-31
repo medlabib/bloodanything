@@ -40,7 +40,8 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version"
       - name: Validate runner architecture
         shell: bash
-        run: rustc -vV | grep -F "host: ${{ matrix.target }}"
+        run: |
+          rustc -vV | grep -F "host: ${{ matrix.target }}"
       - name: Test and build release
         run: |
           cargo test --workspace --locked

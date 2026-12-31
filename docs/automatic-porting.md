@@ -1,0 +1,95 @@
+# Automatic porting (experimental)
+
+BloodAnything now has a deterministic Python frontend that lowers a conservative
+typed subset into Blood and runs the same evidence workflow used for manual ports.
+It does not use an LLM or learn expected answers from fixtures.
+
+## One command
+
+From a trusted project, with Python 3.10+ and the BloodAnything host on PATH:
+
+```sh
+# Read-only static preview: no imports, source execution or project writes.
+blood-anything auto-port . math_core.py weighted_score
+
+# Generate the port, record real legacy outcomes, build, gate, fuzz and audit.
+blood-anything auto-port . math_core.py weighted_score --verify
+
+# Apply explicitly, only after rechecking the evidence and application tests.
+blood-anything auto-port . math_core.py weighted_score --apply --resume -- python3 check.py
+
+# Exact guarded backup; refuses to overwrite intervening edits.
+blood-anything rollback . math_core_py_weighted_score
+```
+
+The same frontend is bundled in CLI and MCP; source checkouts may also invoke
+`python3 scripts/autoport.py . math_core.py weighted_score --bin /path/to/blood-anything`.
+Set `BLOOD_ANYTHING_PYTHON` to choose the frontend interpreter.
+
+## Supported profile: python-int32-v1
+
+- A unique public, synchronous top-level Python definition, with one to six
+  positional parameters annotated `int` and an `int` return annotation.
+- Pure integer constants, immutable local assignments, explicit comparisons,
+  boolean combinations of comparisons, conditionals and integer returns.
+- Addition, subtraction, multiplication and unary integer signs only when
+  interval analysis proves that **every intermediate** fits signed i64.
+  Floor division is allowed only with a proven nonnegative numerator and
+  positive divisor. Python's arbitrary-precision and negative floor semantics
+  are not silently converted into wrapping arithmetic or truncating division.
+- Inputs are exact Python ints in the signed 32-bit range. Range analysis
+  includes a one-integer halo for the differential fuzzer's existing mutation.
+- All paths must return. Unsupported calls, loops, mutation, global reads,
+  decorators, methods, defaults, generics, exceptions, dynamic typing, I/O,
+  other languages and unproven arithmetic are refused with a reason.
+
+The preview outputs the generated source, source hash, input domain and
+profile. Static range analysis proves representability within its model, **not**
+functional equivalence or production safety.
+
+## Verify and guarded apply
+
+Verify runs the actual CLI pipeline: analyze/register → deterministic boundary
+and seeded inputs → record real legacy returns → bridge → generated port →
+release gate → differential fuzz → audit. A successful report includes actual
+gate/fuzz reports and a matching receipt fingerprint. It never approves an
+empty corpus, failed compiler, partial fuzz run, divergence or stale receipt.
+
+Apply requires at least 100 fuzz iterations and an explicit trusted post-edit
+test command. It inserts a domain guard before the original body (after any
+docstring). Exact in-profile ints take the Blood ABI; other values including bool,
+int subclasses, floats and larger Python ints use the original function.
+`BLOOD_ANYTHING_MODE=legacy` (or any mode other than blood) also uses the original
+body. Application verification runs with blood mode enabled. Bridge import or
+runtime errors surface instead of being silently swallowed.
+
+Source changes revoke the ordinary pre-cut-over gate's freshness. A
+rollback-compatible backup is written before source replacement. On test
+failure or timeout the source is restored if it still matches the inserted
+guard; intervening edits are preserved and the backup remains available.
+A successful apply preserves the original body as a fallback, so it is not
+equivalent to the unguarded legacy-removal command.
+
+Only trusted project code and commands should be used. Verify imports the
+legacy module and executes it, and apply executes the supplied command. Neither
+is an OS sandbox. The project-scoped autoport lock serializes automatic runs,
+not unrelated manual edits.
+
+Resume requires the original source hash, automation marker and byte-identical
+generated port. It does not overwrite an existing handwritten port or resume
+a partially scaffolded package. Failures leave the legacy source unchanged and
+staged migration files available for diagnosis. Inspect an abandoned lock,
+failed evidence or partial package carefully before retrying manually.
+
+## MCP
+
+`auto_port` accepts `project_root`, `source_file`, `symbol`, optional `mode`
+(preview, verify, apply), `resume`, `iterations` and, only for apply,
+`verify_cmd` (nonempty argument array). It returns structured JSON and
+reports refusal as an error. Calls can take several minutes in verify/apply;
+keep the host running until completion. Preview is the default.
+
+See [the original automatic showcase](../examples/autoport-int/) and
+[`tests/test_autoport.py`](../tests/test_autoport.py) for offline regressions.
+The pinned compiler-compatibility workflow exercises the full real
+Python-to-Blood path, including cut-over, application checks and rollback.

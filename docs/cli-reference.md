@@ -2,6 +2,19 @@
 
 Every subcommand runs through `blood-anything` (`./target/release/blood-anything`). Add `--json` for machine-readable output.
 
+## `auto-port`
+
+Conservative deterministic automatic migration for typed, pure Python integer
+functions. The default is a read-only preview. Explicit verify runs the existing
+evidence pipeline; apply additionally requires a trusted verification command
+and retains out-of-domain legacy behavior.
+
+```sh
+blood-anything auto-port <PROJECT_ROOT> <SOURCE_FILE> <SYMBOL> [--verify | --apply] [--resume] [--iterations 100] [--timeout 300] [-- <VERIFY_CMD...>]
+```
+
+See [automatic porting](automatic-porting.md) for supported syntax and limitations.
+
 ## `doctor`
 
 Checks installed `blood`, `clang`, `wasm-ld`, `python3`, `node`, and `go` binaries and runs compile/test probes. Probe results are cached under `~/.cache/blood-anything/probes/<version>/doctor.json`, keyed by toolchain versions.

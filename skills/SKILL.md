@@ -26,3 +26,7 @@ Always follow this strict loop — never skip a gate:
 
 - Treat unknown measurements as unknown. Do not present IPC or replay timings as intrinsic language speedup.
 - Use read-only `plan`/`audit` to inspect current evidence; a stale receipt, fuzz divergence, or unsupported cut-over is a stop condition.
+
+## Deterministic autoport
+
+For a pure annotated Python integer function, first try `auto-port <repo> <source.py> <symbol>` (MCP `auto_port`, preview mode). If supported, explicitly verify, then apply with a trusted verification command. Refusals require manual migration; never broaden the input domain, suppress a gate or overwrite a handwritten port. See docs/automatic-porting.md.

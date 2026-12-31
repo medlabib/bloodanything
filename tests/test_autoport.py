@@ -1,0 +1,193 @@
+"""Offline AST, cut-over and orchestration tests. No simulated gate is a real gate."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SPEC = importlib.util.spec_from_file_location("autoport", Path(__file__).parents[1] / "scripts/autoport.py")
+autoport = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(autoport)
+
+SOURCE = '''def weighted(x: int, y: int) -> int:
+    """Preserve this documentation."""
+    v = x * y + x
+    if v < 0:
+        return -v
+    return v
+
+def sibling():
+    return "unchanged"
+'''
+
+
+class AutoPortTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve()
+        self.file = self.root / "math_core.py"
+        self.file.write_text(SOURCE, encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def plan(self):
+        return autoport.inspect(self.root, self.file.name, "weighted")
+
+    def test_deterministic_preview_no_write(self):
+        p, _, data = self.plan()
+        self.assertEqual(p, self.plan()[0])
+        self.assertEqual(p["source_sha256"], autoport.sha(data))
+        self.assertIn("ba_arg_0 * ba_arg_1", p["generated_port"])
+        self.assertIn("fn ba_core", p["generated_port"])
+        self.assertEqual(list(self.root.iterdir()), [self.file])
+
+    def test_refuses_unsupported_semantics(self):
+        refuses = [
+            "def weighted(x: int, y: int) -> int:\n    return x ** y\n",
+            "def weighted(x: int, y: int) -> int:\n    return x * y * y\n",
+            "def weighted(x: int, y: int) -> int:\n    return x // y\n",
+            "def weighted(x: int, y: int) -> int:\n    return x and y\n",
+            "def weighted(x: int, y: int) -> int:\n    return abs(x)\n",
+            "def weighted(x: int, y: int) -> int:\n    if x > 0:\n        return x\n",
+            "def weighted(x: int, y: int) -> int:\n    x = y\n    return x\n",
+            "def weighted(x: int, y: int) -> int:\n    if x > 0:\n        z = y\n    return z\n",
+            "def weighted(x: int, y: int=5) -> int:\n    return x\n",
+            "def weighted(x: int, y: int) -> int:\n    return x\nweighted = lambda x, y: y\n",
+            "def weighted(x: int, y: int) -> int:\n    return True\n",
+        ]
+        for source in refuses:
+            with self.subTest(source=source):
+                self.file.write_text(source)
+                with self.assertRaises(autoport.Refusal):
+                    self.plan()
+
+    def test_preview_does_not_import_module(self):
+        self.file.write_text("raise RuntimeError('not imported during preview')\n" + SOURCE)
+        self.assertTrue(self.plan()[0]["supported"])
+
+    def test_input_corpus_boundaries_and_repeatability(self):
+        rows = autoport.input_rows("weighted", 2)
+        self.assertEqual(rows, autoport.input_rows("weighted", 2))
+        self.assertIn({"fn": "weighted", "args": [autoport.MIN_INPUT, autoport.MAX_INPUT]}, rows)
+        self.assertGreater(len(rows), 50)
+        self.assertEqual(len({tuple(row["args"]) for row in rows}), len(rows))
+        self.assertTrue(all(autoport.MIN_INPUT <= x <= autoport.MAX_INPUT for r in rows for x in r["args"]))
+
+    def make_wrapper(self, plan):
+        # This is a deliberately distinguishable test double, not a Blood runtime.
+        wrapper = self.root / "blood" / plan["unit_slug"] / "wrapper.py"
+        wrapper.parent.mkdir(parents=True)
+        wrapper.write_text("def call_blood(name, *args):\n    return 1234567\n")
+        return wrapper.relative_to(self.root).as_posix()
+
+    def verify_cmd(self, expression):
+        return [sys.executable, "-c", expression]
+
+    def test_guarded_integration_preserves_python_domain_and_other_functions(self):
+        plan, fn, original = self.plan()
+        wrapper = self.make_wrapper(plan)
+        check = ("from math_core import weighted, sibling; "
+                 "assert weighted(2,3)==1234567; "
+                 "assert weighted(2**80,3)==4*2**80; "
+                 "assert weighted(True,3)==4; "
+                 "assert weighted(2.5,3)==10.0; "
+                 "assert sibling()=='unchanged'; "
+                 "assert weighted.__doc__=='Preserve this documentation.'")
+        report = autoport.apply_guard(self.root, plan, fn, original, wrapper, self.verify_cmd(check), 10)
+        self.assertEqual(report["status"], "applied")
+        backup = json.loads((self.root / report["rollback_backup"]).read_text())
+        self.assertEqual(backup["original"].encode(), original)
+        self.assertEqual(backup["after_sha256"], autoport.sha(self.file.read_bytes()))
+        legacy = subprocess.run(self.verify_cmd("from math_core import weighted; assert weighted(2,3)==8"),
+                                cwd=self.root, env={**os.environ, "BLOOD_ANYTHING_MODE": "legacy"})
+        self.assertEqual(legacy.returncode, 0)
+
+    def test_verification_failure_automatically_restores_source(self):
+        plan, fn, original = self.plan()
+        wrapper = self.make_wrapper(plan)
+        with self.assertRaises(autoport.Refusal):
+            autoport.apply_guard(self.root, plan, fn, original, wrapper, self.verify_cmd("raise SystemExit(1)"), 10)
+        self.assertEqual(self.file.read_bytes(), original)
+        self.assertFalse(list(self.root.glob(".blood-anything/**/lift-backup.json")))
+
+    def test_source_drift_refuses_before_cutover(self):
+        plan, fn, original = self.plan()
+        wrapper = self.make_wrapper(plan)
+        self.file.write_text(SOURCE + "\n# edit\n")
+        with self.assertRaises(autoport.Refusal):
+            autoport.apply_guard(self.root, plan, fn, original, wrapper, self.verify_cmd("pass"), 10)
+        self.assertTrue(self.file.read_text().endswith("# edit\n"))
+
+    def simulated_pipeline(self, plan, *, divergence=False, stale=False, gate_pass=True):
+        # Test orchestration order and stop conditions only; real Blood CI is separate.
+        calls = []
+        root = self.root
+        slug = plan["unit_slug"]
+        rows = autoport.input_rows(plan["symbol"], len(plan["parameters"]))
+        def run(binary, project, step, *args, timeout):
+            calls.append(step)
+            if step == "analyze": return {"units": []}
+            if step == "register":
+                return {"slug":slug,"unit_id":plan["unit_id"],"source_file":plan["source_file"],
+                        "lang":"python","target":"native","is_stateful":False,"detected_effects":[],
+                        "functions":[{"name":plan["symbol"],"return_blood_type":"i64",
+                        "params":[{"name":p,"blood_type":"i64"} for p in plan["parameters"]]}]}
+            if step == "record": return {"cases_recorded":len(rows),"effects_recorded":0}
+            if step == "bridge":
+                wrapper = self.make_wrapper(plan) if not (root / "blood" / slug).exists() else f"blood/{slug}/wrapper.py"
+                port = root / "blood" / slug / "port.blood"
+                if not port.exists(): port.write_text("stub")
+                return {"port_file":str(port),"wrapper_file":wrapper}
+            if step == "gate":
+                (root / ".blood-anything/manifest.lock").write_text(json.dumps({"units":{slug:{"gate_receipt":{"evidence_sha256":"receipt"}}}}))
+                return {"passed":gate_pass,"cases_total":len(rows),"cases_matched":len(rows)}
+            if step == "fuzz": return {"iterations":100,"divergences_found":int(divergence),"receipt_evidence_sha256":"receipt"}
+            if step == "audit": return {"integrity_ok":True,"receipt_current":not stale}
+            raise AssertionError(step)
+        return calls, run
+
+    def test_verify_stages_and_resume_do_not_edit_source(self):
+        plan, fn, original = self.plan()
+        calls, run = self.simulated_pipeline(plan)
+        with patch.object(autoport, "run_json", run):
+            report = autoport.execute("fake", self.root, plan, fn, original)
+            self.assertEqual(report["status"], "verified")
+            self.assertEqual(calls, ["analyze","register","record","bridge","gate","fuzz","audit"])
+            self.assertEqual(self.file.read_bytes(), original)
+            self.assertEqual(autoport.execute("fake", self.root, plan, fn, original, resume=True)["status"], "verified")
+            (self.root / "blood" / plan["unit_slug"] / "port.blood").write_text("manual edit")
+            with self.assertRaises(autoport.Refusal):
+                autoport.execute("fake", self.root, plan, fn, original, resume=True)
+
+    def test_gate_failure_stops_before_fuzz_or_apply(self):
+        plan, fn, original = self.plan()
+        calls, run = self.simulated_pipeline(plan, gate_pass=False)
+        with patch.object(autoport, "run_json", run), self.assertRaises(autoport.Refusal):
+            autoport.execute("fake", self.root, plan, fn, original, apply=True, verify_cmd=["nope"])
+        self.assertEqual(calls[-1], "gate")
+        self.assertEqual(self.file.read_bytes(), original)
+
+    def test_fuzz_divergence_stops_before_apply(self):
+        plan, fn, original = self.plan()
+        calls, run = self.simulated_pipeline(plan, divergence=True)
+        with patch.object(autoport, "run_json", run), self.assertRaises(autoport.Refusal):
+            autoport.execute("fake", self.root, plan, fn, original, apply=True, verify_cmd=["nope"])
+        self.assertEqual(calls[-1], "fuzz")
+        self.assertEqual(self.file.read_bytes(), original)
+
+    def test_stale_receipt_stops_before_apply(self):
+        plan, fn, original = self.plan()
+        calls, run = self.simulated_pipeline(plan, stale=True)
+        with patch.object(autoport, "run_json", run), self.assertRaises(autoport.Refusal):
+            autoport.execute("fake", self.root, plan, fn, original, apply=True, verify_cmd=["nope"])
+        self.assertEqual(calls[-1], "audit")
+        self.assertEqual(self.file.read_bytes(), original)
+
+
+if __name__ == "__main__":
+    unittest.main()

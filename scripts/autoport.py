@@ -1,0 +1,557 @@
+"""Conservative deterministic Python-to-Blood autoport, with evidence-gated cut-over.
+
+The compiler accepts only an explicitly typed, side-effect-free integer subset.
+It never imports the source during preview. Verification executes trusted legacy
+code through the existing blood-anything commands, not synthesized expected outputs.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import hashlib
+import itertools
+import json
+import os
+from pathlib import Path
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+MIN_I64 = -(2**63)
+MAX_I64 = 2**63 - 1
+MIN_INPUT = -(2**31)
+MAX_INPUT = 2**31 - 1
+# The existing differential fuzzer mutates one seed argument by +/-1,
+# or inserts i32::MAX, zero, -1 or a small positive integer.
+PROOF_MIN, PROOF_MAX = MIN_INPUT - 1, MAX_INPUT + 1
+PROFILE = "python-int32-v1"
+VERSION = 1
+MAX_PARAMS = 6
+MAX_SOURCE = 1_000_000
+
+
+class Refusal(Exception):
+    """Unsupported source or failed verification; never silently translate."""
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def fail(node, why):
+    raise Refusal(f"line {getattr(node, 'lineno', '?')}: {why}")
+
+
+def checked(lo, hi, node):
+    if not MIN_I64 <= lo <= hi <= MAX_I64:
+        fail(node, "cannot prove this expression fits signed i64 for the input profile")
+    return lo, hi
+
+
+def integer_literal(value, node):
+    checked(value, value, node)
+    # Avoid a positive literal that cannot be represented before unary negation.
+    if value == MIN_I64:
+        return "(-9223372036854775807i64 - 1i64)"
+    return f"({value}i64)" if value < 0 else f"{value}i64"
+
+
+class Translator:
+    """Small typed lowering, no eval and no fixture-dependent code generation."""
+
+    def __init__(self, fn):
+        self.fn = fn
+        self.local_counter = 0
+        self.nodes = 0
+
+    def expr(self, node, env):
+        self.nodes += 1
+        if self.nodes > 2000:
+            fail(node, "expression budget exceeded")
+        if isinstance(node, ast.Constant) and type(node.value) is int:
+            return integer_literal(node.value, node), (node.value, node.value)
+        if isinstance(node, ast.Constant) and type(node.value) is bool:
+            return ("true" if node.value else "false"), None
+        if isinstance(node, ast.Name) and node.id in env:
+            return env[node.id]
+        if isinstance(node, ast.UnaryOp):
+            if isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant) and type(node.operand.value) is int:
+                value = -node.operand.value
+                return integer_literal(value, node), (value, value)
+            code, bounds = self.expr(node.operand, env)
+            if isinstance(node.op, ast.Not) and bounds is None:
+                return f"(!{code})", None
+            if isinstance(node.op, ast.UAdd) and bounds is not None:
+                return code, bounds
+            if isinstance(node.op, ast.USub) and bounds is not None:
+                return f"(-{code})", checked(-bounds[1], -bounds[0], node)
+            fail(node, "unsupported unary operator or operand type")
+        if isinstance(node, ast.BinOp):
+            a, ab = self.expr(node.left, env)
+            b, bb = self.expr(node.right, env)
+            if ab is None or bb is None:
+                fail(node, "arithmetic requires exact integer operands")
+            l, h = ab
+            r, s = bb
+            if isinstance(node.op, ast.Add):
+                op, bounds = "+", (l + r, h + s)
+            elif isinstance(node.op, ast.Sub):
+                op, bounds = "-", (l - s, h - r)
+            elif isinstance(node.op, ast.Mult):
+                products = [l * r, l * s, h * r, h * s]
+                op, bounds = "*", (min(products), max(products))
+            elif isinstance(node.op, ast.FloorDiv) and l >= 0 and r > 0:
+                op, bounds = "/", (l // s, h // r)
+            else:
+                fail(node, "unsupported arithmetic (division needs proven nonnegative numerator and positive divisor)")
+            return f"({a} {op} {b})", checked(*bounds, node)
+        if isinstance(node, ast.Compare):
+            all_nodes = [node.left, *node.comparators]
+            values = [self.expr(item, env) for item in all_nodes]
+            ops = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
+            parts = []
+            for op, (a, ab), (b, bb) in zip(node.ops, values, values[1:]):
+                if type(op) not in ops or ab is None or bb is None:
+                    fail(node, "only integer comparisons are supported")
+                parts.append(f"({a} {ops[type(op)]} {b})")
+            return "(" + " && ".join(parts) + ")", None
+        if isinstance(node, ast.BoolOp):
+            values = [self.expr(v, env) for v in node.values]
+            if any(bounds is not None for _, bounds in values):
+                fail(node, "Python and/or must have boolean operands, not truthiness")
+            op = " && " if isinstance(node.op, ast.And) else " || "
+            return "(" + op.join(code for code, _ in values) + ")", None
+        fail(node, f"unsupported expression {type(node).__name__}")
+
+    def statements(self, statements, env, depth=1):
+        indent = "    " * depth
+        output = []
+        terminal = False
+        for node in statements:
+            if terminal:
+                fail(node, "unreachable code is not in the supported subset")
+            if isinstance(node, ast.Return):
+                if node.value is None:
+                    fail(node, "implicit None return")
+                code, bounds = self.expr(node.value, env)
+                if bounds is None:
+                    fail(node, "expected int return, got bool")
+                output.append(f"{indent}return {code}")
+                terminal = True
+            elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                name = node.targets[0].id
+                if name in env:
+                    fail(node, "reassignment is not yet supported")
+                code, bounds = self.expr(node.value, env)
+                local = f"ba_local_{self.local_counter}"
+                self.local_counter += 1
+                env[name] = (local, bounds)
+                output.append(f"{indent}let {local} = {code}")
+            elif isinstance(node, ast.If):
+                condition, bounds = self.expr(node.test, env)
+                if bounds is not None:
+                    fail(node, "condition must be an explicit boolean comparison")
+                yes, yes_returns = self.statements(node.body, env.copy(), depth + 1)
+                output.extend([f"{indent}if {condition} {{", *yes, f"{indent}}}"])
+                if node.orelse:
+                    no, no_returns = self.statements(node.orelse, env.copy(), depth + 1)
+                    output[-1] += " else {"
+                    output.extend([*no, f"{indent}}}"])
+                    terminal = yes_returns and no_returns
+            else:
+                fail(node, f"unsupported statement {type(node).__name__}")
+        return output, terminal
+
+    def lower(self):
+        fn = self.fn
+        args = fn.args
+        if (fn.decorator_list or args.posonlyargs or args.kwonlyargs or args.vararg
+                or args.kwarg or args.defaults or args.kw_defaults or getattr(fn, 'type_params', [])):
+            fail(fn, "decorators, defaults, generic, variadic or keyword-only signatures require manual migration")
+        if not 1 <= len(args.args) <= MAX_PARAMS:
+            fail(fn, f"expected 1–{MAX_PARAMS} positional integer parameters")
+        if not all(isinstance(a.annotation, ast.Name) and a.annotation.id == "int" for a in args.args):
+            fail(fn, "all parameters must be annotated int")
+        if not isinstance(fn.returns, ast.Name) or fn.returns.id != "int":
+            fail(fn, "return must be annotated int")
+        has_doc = ast.get_docstring(fn, clean=False) is not None
+        body = fn.body[1:] if has_doc else fn.body
+        if has_doc and body and body[0].lineno <= fn.body[0].end_lineno:
+            fail(fn, "docstring and executable statement on the same line are unsupported")
+        if not body or body[0].lineno <= fn.lineno or fn.body[0].lineno <= fn.lineno:
+            fail(fn, "one-line or empty definitions are unsupported")
+        env = {a.arg: (f"ba_arg_{i}", (PROOF_MIN, PROOF_MAX)) for i, a in enumerate(args.args)}
+        lines, terminal = self.statements(body, env)
+        if not terminal:
+            fail(fn, "not all paths return an integer")
+        signature = ", ".join(f"ba_arg_{i}: i64" for i in range(len(args.args)))
+        return f"fn ba_core({signature}) -> i64 {{\n" + "\n".join(lines) + "\n}\n"
+
+
+def project_file(root, relative):
+    p = Path(relative)
+    if p.is_absolute() or not p.parts or any(x == ".." for x in p.parts):
+        raise Refusal("source must be a project-relative file")
+    file = (root / p).resolve(strict=True)
+    if not file.is_file() or not file.is_relative_to(root) or file.suffix != ".py":
+        raise Refusal("source must be a Python file inside the project")
+    if file != root / p:
+        raise Refusal("symlinked source paths are unsupported")
+    return file
+
+
+def safe_path(root, relative):
+    path = root / relative
+    if not path.resolve().is_relative_to(root):
+        raise Refusal(f"path escapes project: {relative}")
+    for parent in (path, *path.parents):
+        if parent == root:
+            break
+        if parent.is_symlink():
+            raise Refusal(f"symlinked migration state is unsupported: {parent}")
+    return path
+
+
+def slug_for(unit_id):
+    slug = re.sub(r"[^a-zA-Z0-9]+", "_", unit_id).strip("_").lower() or "unit"
+    if slug[0].isdigit():
+        slug = "u_" + slug
+    if len(slug) > 240:
+        raise Refusal("unit slug too long")
+    return slug
+
+
+def port_source(slug, symbol, count, core):
+    # JSON decoding and encoding mirror the existing native C tile-budget showcase.
+    error = 'fail PortError { error_type: "ArgumentError", message: "integer arguments required" }'
+    lines = [
+        "// Deterministically lowered from Python source; never derived from test outcomes.",
+        f"namespace ba.{slug};", "", "@derive(Eq, Show)", "pub struct PortError {",
+        "    pub error_type: str", "    pub message: str", "}", "", core,
+        "pub fn dispatch(fn_name: str, args_json: str) -> str fails { PortError } {",
+        f'    if fn_name != "{symbol}" {{',
+        '        fail PortError { error_type: "UnknownFunction", message: "unknown function: $fn_name" }',
+        "    }", "    let args = try {", "        std.json.Value.parse(args_json)?", "    } catch {",
+        f"        _ => {error}", "    }", f"    if args.len() != {count}u64 {{", f"        {error}", "    }",
+    ]
+    for i in range(count):
+        lines += [
+            f"    let ba_arg_{i} = match args.at_view({i}u64) {{",
+            "        .Some(v) => match v.as_i64() {", "            .Some(n) => n,",
+            f"            .None => {error},", "        },", f"        .None => {error},", "    }",
+            f"    if ba_arg_{i} < {PROOF_MIN}i64 || ba_arg_{i} > {PROOF_MAX}i64 {{", f"        {error}", "    }"
+        ]
+    invocation = ", ".join(f"ba_arg_{i}" for i in range(count))
+    lines += ["    let out = std.bytes.Bytes.new()", f"    out.push_i64(ba_core({invocation}))",
+              '    out.to_str() ?? ""', "}", ""]
+    return "\n".join(lines)
+
+
+def inspect(root, source, symbol):
+    file = project_file(root, source)
+    data = file.read_bytes()
+    if len(data) > MAX_SOURCE:
+        raise Refusal("source exceeds static inspection budget")
+    text = data.decode("utf-8")
+    tree = ast.parse(text, filename=str(file))
+    matches = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == symbol]
+    if len(matches) != 1 or not isinstance(matches[0], ast.FunctionDef):
+        raise Refusal("expected one synchronous top-level function")
+    if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*", symbol):
+        raise Refusal("symbol must be a public ASCII identifier")
+    fn = matches[0]
+    # Reject names rebound or deleted anywhere at module level, including imports,
+    # assignments and conditional definitions. Trusted project code is still required.
+    for stmt in tree.body:
+        if stmt is fn:
+            continue
+        if any((isinstance(n, ast.Name) and n.id == symbol and isinstance(n.ctx, (ast.Store, ast.Del)))
+               or (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == symbol)
+               or (isinstance(n, ast.alias) and (n.asname or n.name.split(".")[0]) in (symbol, "*"))
+               for n in ast.walk(stmt)):
+            raise Refusal("symbol may be rebound outside its declaration")
+    core = Translator(fn).lower()
+    relative = file.relative_to(root).as_posix()
+    unit_id = f"{relative}::{symbol}"
+    slug = slug_for(unit_id)
+    params = [a.arg for a in fn.args.args]
+    port = port_source(slug, symbol, len(params), core)
+    return ({"supported": True, "profile": PROFILE, "unit_id": unit_id, "unit_slug": slug,
+             "source_file": relative, "source_sha256": sha(data), "symbol": symbol,
+             "parameters": params, "domain": {"min": MIN_INPUT, "max": MAX_INPUT},
+             "generated_sha256": sha(port.encode()), "generated_port": port,
+             "outside_domain": "legacy fallback after guarded apply",
+             "proof_scope": "range analysis of supported integer expressions; not formal functional equivalence"},
+            fn, data)
+
+
+def input_rows(symbol, arity):
+    # Deterministic boundary matrix plus varied signed and mixed cases.
+    values = [0, 1, -1, -10, 10, MIN_INPUT, MAX_INPUT]
+    rows = [(0,) * arity]
+    for value in values:
+        rows.append((value,) * arity)
+        for i in range(arity):
+            row = [0] * arity
+            row[i] = value
+            rows.append(tuple(row))
+    for a, b in itertools.product([MIN_INPUT, MAX_INPUT, -1, 0, 1], repeat=2):
+        rows.append(tuple(a if i % 2 == 0 else b for i in range(arity)))
+    rng = random.Random(0)
+    rows.extend(tuple(rng.randint(MIN_INPUT, MAX_INPUT) for _ in range(arity)) for _ in range(32))
+    return [{"fn": symbol, "args": list(r)} for r in dict.fromkeys(rows)]
+
+
+def atomic_write(path, data, mode=None):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        tmp = Path(temp.name)
+        try:
+            temp.write(data)
+            temp.flush()
+            os.fsync(temp.fileno())
+            if mode is not None:
+                os.chmod(tmp, mode)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def run_json(binary, root, command, *args, timeout=300):
+    proc = subprocess.run([str(binary), command, str(root), *map(str, args)], cwd=root,
+                          text=True, capture_output=True, timeout=timeout)
+    try:
+        result = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        result = None
+    if proc.returncode != 0:
+        detail = json.dumps(result, ensure_ascii=False) if result is not None else proc.stderr
+        raise Refusal(f"{command} failed (exit {proc.returncode}): {detail[-5000:]}")
+    if not isinstance(result, dict):
+        raise Refusal(f"{command} returned no structured result")
+    return result
+
+
+def require(condition, message):
+    if not condition:
+        raise Refusal(message)
+
+
+def guarded_source(data, fn, plan, wrapper):
+    text = data.decode("utf-8")
+    lines = text.splitlines(keepends=True)
+    body = fn.body[1:] if ast.get_docstring(fn, clean=False) is not None else fn.body
+    line = body[0].lineno - 1
+    # Inserting before the first executable statement keeps the original body and docstring.
+    indent = re.match(r"[ \t]*", lines[line]).group()
+    require(indent and set(indent) == {" "}, "guarded cut-over requires space indentation")
+    require(body[0].col_offset == len(indent), "unsupported inline body")
+    wrapper_module = wrapper.removesuffix(".py").replace("/", ".")
+    require(wrapper.endswith(".py") and all(re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", p)
+                                            for p in wrapper_module.split(".")), "wrapper is not importable")
+    alias = "__ba_auto_" + plan["unit_slug"]
+    require(alias not in text, "automation alias collides with source")
+    # Avoid redefining a global built-in name; reject non-exact ints and subclasses.
+    # The environment switch permits explicit rollback to the old runtime path without edits.
+    cond = " and ".join(f"{alias}_bi.type({p}) is {alias}_bi.int and {MIN_INPUT} <= {p} <= {MAX_INPUT}"
+                        for p in plan["parameters"])
+    args = ", ".join(plan["parameters"])
+    newline = "\r\n" if lines[line].endswith("\r\n") else "\n"
+    guard = [
+        f"{indent}# blood-anything: verified automatic port; retain original outside domain.",
+        f"{indent}import builtins as {alias}_bi",
+        f"{indent}import os as {alias}_os",
+        f'{indent}if {alias}_os.environ.get("BLOOD_ANYTHING_MODE", "blood").lower() == "blood" and ({cond}):',
+        f"{indent}    from {wrapper_module} import call_blood as {alias}_call",
+        f'{indent}    return {alias}_call("{plan["symbol"]}", {args})',
+    ]
+    result = "".join(lines[:line]) + newline.join(guard) + newline + "".join(lines[line:])
+    ast.parse(result)
+    return result.encode()
+
+
+def apply_guard(root, plan, fn, original, wrapper, verify_cmd, timeout):
+    source = project_file(root, plan["source_file"])
+    backup = safe_path(root, f'.blood-anything/units/{plan["unit_slug"]}/lift-backup.json')
+    require(not backup.exists(), "existing rollback backup must be resolved first")
+    require(source.read_bytes() == original, "source changed since preview")
+    next_bytes = guarded_source(original, fn, plan, wrapper)
+    mode = source.stat().st_mode & 0o777
+    payload = {"source_file": plan["source_file"], "original": original.decode("utf-8"),
+               "before_sha256": sha(original), "after_sha256": sha(next_bytes)}
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    with backup.open("xb") as f:
+        f.write(json.dumps(payload, ensure_ascii=False).encode())
+        f.flush()
+        os.fsync(f.fileno())
+    require(source.read_bytes() == original, "source changed before cut-over; backup retained")
+    atomic_write(source, next_bytes, mode)
+    try:
+        proc = subprocess.run(verify_cmd, cwd=root, text=True, capture_output=True, timeout=timeout,
+                              env={**os.environ, "BLOOD_ANYTHING_MODE": "blood"})
+        require(proc.returncode == 0, f"post-cut-over verification failed: {proc.stderr[-2000:]}")
+        require(source.read_bytes() == next_bytes, "verification command edited source")
+    except BaseException:
+        if source.read_bytes() == next_bytes:
+            atomic_write(source, original, mode)
+            backup.unlink()
+        else:
+            raise Refusal(f"source changed during verification; preserved edits and recovery backup {backup}")
+        raise
+    return {"status": "applied", "rollback_backup": str(backup.relative_to(root)),
+            "source_sha256_after": sha(next_bytes), "guarded": True}
+
+
+def execute(binary, root, plan, fn, original, *, apply=False, verify_cmd=(), iterations=100, timeout=300, resume=False):
+    require(1 <= iterations <= 100_000, "fuzz iterations must be 1–100000")
+    require(not apply or verify_cmd, "apply requires a post-edit verification command after --")
+    require(not apply or iterations >= 100, "apply requires at least 100 fuzz iterations")
+    slug = plan["unit_slug"]
+    state = safe_path(root, f".blood-anything/units/{slug}")
+    pkg = safe_path(root, f"blood/{slug}")
+    marker = safe_path(root, state.relative_to(root) / "autoport.json")
+    port_file = safe_path(root, pkg.relative_to(root) / "port.blood")
+    for directory in (state, pkg):
+        if directory.exists() and any(p.is_symlink() for p in directory.rglob("*")):
+            raise Refusal("symlinked unit files are unsupported")
+    for relative in (".blood-anything/manifest.lock", ".blood-anything/analysis.json", "blood/workspace.blood"):
+        safe_path(root, relative)
+    identity = {k: plan[k] for k in ("profile", "unit_id", "source_sha256", "generated_sha256")}
+    identity["schema_version"] = VERSION
+    if resume:
+        require(marker.is_file() and json.loads(marker.read_text()) == identity,
+                "resume requires matching automation marker, unchanged source and generated port")
+        require(port_file.is_file() and sha(port_file.read_bytes()) == plan["generated_sha256"],
+                "resume will not overwrite a missing or modified generated port")
+    else:
+        require(not state.exists() and not pkg.exists(), "unit already has migration state; use --resume only for an unchanged autoport")
+        manifest = root / ".blood-anything/manifest.lock"
+        if manifest.is_file():
+            require(slug not in json.loads(manifest.read_text()).get("units", {}),
+                    "unit already exists in manifest; review migration state manually")
+        state.mkdir(parents=True)
+        atomic_write(marker, (json.dumps(identity, indent=2) + "\n").encode())
+    require(not (state / "lift-backup.json").exists(), "unit has an active rollback backup")
+
+    def check_source():
+        require(project_file(root, plan["source_file"]).read_bytes() == original,
+                "legacy source changed during automation")
+
+    def invoke(command, *args):
+        check_source()
+        result = run_json(binary, root, command, *args, timeout=timeout)
+        check_source()
+        return result
+
+    invoke("analyze", "--lang", "python", "--json")
+    cfg = invoke("register", plan["unit_id"])
+    require(cfg.get("unit_slug", cfg.get("slug")) == slug and cfg.get("unit_id") == plan["unit_id"]
+            and cfg.get("source_file") == plan["source_file"] and cfg.get("lang") == "python"
+            and cfg.get("target") == "native" and not cfg.get("is_stateful")
+            and not cfg.get("detected_effects") and len(cfg.get("functions", [])) == 1,
+            "registered unit does not match the pure static plan")
+    signature = cfg["functions"][0]
+    require(signature["name"] == plan["symbol"] and [p["name"] for p in signature["params"]] == plan["parameters"]
+            and all(p["blood_type"] == "i64" for p in signature["params"]) and signature["return_blood_type"] == "i64",
+            "recording signature differs from translated signature")
+    rows = input_rows(plan["symbol"], len(plan["parameters"]))
+    inputs = state / "autoport-inputs.jsonl"
+    atomic_write(inputs, ("\n".join(json.dumps(row) for row in rows) + "\n").encode())
+    recorded = invoke("record", slug, "--inputs", inputs, "--json")
+    require(recorded.get("cases_recorded") == len(rows) and recorded.get("effects_recorded") == 0,
+            "recording incomplete or observable effects detected")
+    bridge = invoke("bridge", slug, "--json")
+    actual_port = Path(bridge["port_file"])
+    if not actual_port.is_absolute():
+        actual_port = root / actual_port
+    require(actual_port.resolve() == port_file.resolve(), "unexpected generated port path")
+    if not resume:
+        atomic_write(port_file, plan["generated_port"].encode())
+    require(sha(port_file.read_bytes()) == plan["generated_sha256"], "port changed before gate")
+    gate = invoke("gate", slug, "--release", "--json")
+    require(gate.get("passed") is True and gate.get("cases_matched") == len(rows)
+            and gate.get("cases_total") == len(rows), "gate did not pass all recorded cases")
+    fuzz = invoke("fuzz", slug, "--iterations", iterations, "--shrink", "--json")
+    require(fuzz.get("iterations") == iterations and fuzz.get("divergences_found") == 0
+            and bool(fuzz.get("receipt_evidence_sha256")), "fuzzing did not complete with current evidence and zero divergences")
+    audit = invoke("audit", slug, "--json")
+    require(audit.get("integrity_ok") is True and audit.get("receipt_current") is True,
+            "gate receipt is no longer current")
+    receipt = json.loads((root / ".blood-anything/manifest.lock").read_text())["units"][slug]["gate_receipt"]
+    require(receipt["evidence_sha256"] == fuzz["receipt_evidence_sha256"],
+            "fuzz results do not bind to the current gate receipt")
+    result = {"status": "verified", "unit_slug": slug, "profile": PROFILE, "domain": plan["domain"],
+              "gate": gate, "fuzz": fuzz, "audit": audit, "source_modified": False}
+    if apply:
+        require(sha(port_file.read_bytes()) == plan["generated_sha256"], "port changed before cut-over")
+        wrapper = bridge["wrapper_file"]
+        if Path(wrapper).is_absolute():
+            wrapper = Path(wrapper).relative_to(root).as_posix()
+        else:
+            wrapper = Path(wrapper).as_posix()
+        require(safe_path(root, wrapper).is_file(), "missing generated wrapper")
+        result.update(apply_guard(root, plan, fn, original, wrapper, verify_cmd, timeout))
+        result["source_modified"] = True
+        result["receipt_note"] = "source changed by guarded cut-over; receipt describes pre-cut-over evidence"
+    return result
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    verify_cmd = []
+    if "--" in argv:
+        i = argv.index("--")
+        verify_cmd, argv = argv[i + 1:], argv[:i]
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("project_root", type=Path)
+    p.add_argument("source_file")
+    p.add_argument("symbol")
+    p.add_argument("--bin", default="blood-anything", help="existing CLI binary")
+    modes = p.add_mutually_exclusive_group()
+    modes.add_argument("--verify", action="store_true", help="record, bridge, gate, fuzz and audit (executes trusted project code)")
+    modes.add_argument("--apply", action="store_true", help="verify and insert guarded dispatch; requires -- <verification command>")
+    p.add_argument("--resume", action="store_true", help="reuse matching generated, unmodified autoport state")
+    p.add_argument("--iterations", type=int, default=100)
+    p.add_argument("--timeout", type=int, default=300, help="per subprocess timeout in seconds")
+    args = p.parse_args(argv)
+    try:
+        root = args.project_root.resolve(strict=True)
+        require(root.is_dir(), "project root is not a directory")
+        require(args.timeout > 0, "timeout must be positive")
+        require(args.apply or not verify_cmd, "verification command is only used with --apply")
+        require(args.verify or args.apply or not args.resume, "--resume needs --verify or --apply")
+        plan, fn, original = inspect(root, args.source_file, args.symbol)
+        if not args.verify and not args.apply:
+            result = {"status": "preview", **plan, "source_modified": False}
+        else:
+            binary = shutil.which(args.bin) or (str(Path(args.bin).resolve()) if Path(args.bin).is_file() else None)
+            require(binary, "blood-anything CLI not found")
+            lock = safe_path(root, ".blood-anything/autoport.lock")
+            lock.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                raise Refusal("another autoport is active; inspect an abandoned lock before removing it")
+            try:
+                with os.fdopen(fd, "w") as stream:
+                    stream.write(str(os.getpid()))
+                result = execute(Path(binary).resolve(), root, plan, fn, original, apply=args.apply,
+                                 verify_cmd=verify_cmd, iterations=args.iterations, timeout=args.timeout, resume=args.resume)
+            finally:
+                lock.unlink(missing_ok=True)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    except (Refusal, OSError, SyntaxError, ValueError, KeyError, subprocess.SubprocessError, RecursionError) as exc:
+        print(json.dumps({"status": "refused", "reason": str(exc)}, ensure_ascii=False))
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

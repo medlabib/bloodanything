@@ -19,6 +19,8 @@ use axum::{
 };
 use blood_anything_analyzer::{analyze_project, register_unit};
 mod plan;
+mod autoport;
+pub use autoport::autoport_command;
 pub use plan::plan_project;
 use blood_anything_bridge::scaffold_bridge;
 use blood_anything_core::{
@@ -509,6 +511,41 @@ impl McpServerState {
         let root = PathBuf::from(project_root);
 
         match name {
+            "auto_port" => {
+                let source = req_str(args, "source_file")?;
+                let symbol = req_str(args, "symbol")?;
+                let mode = args.get("mode").and_then(Value::as_str).unwrap_or("preview");
+                let mut cmd = vec![project_root.to_owned(), source.to_owned(), symbol.to_owned()];
+                match mode {
+                    "preview" => {},
+                    "verify" => cmd.push("--verify".into()),
+                    "apply" => cmd.push("--apply".into()),
+                    _ => return Err("mode must be preview, verify or apply".into()),
+                }
+                if args.get("resume").and_then(Value::as_bool).unwrap_or(false) {
+                    cmd.push("--resume".into());
+                }
+                if let Some(n) = args.get("iterations").and_then(Value::as_u64) {
+                    cmd.extend(["--iterations".into(), n.to_string()]);
+                }
+                if let Some(raw) = args.get("verify_cmd") {
+                    if mode != "apply" { return Err("verify_cmd is only valid in apply mode".into()); }
+                    let command = raw.as_array().filter(|a| !a.is_empty() && a.iter().all(|v| v.as_str().is_some_and(|s| !s.is_empty())))
+                        .ok_or_else(|| "verify_cmd must be a nonempty string array".to_string())?;
+                    cmd.push("--".into());
+                    cmd.extend(command.iter().map(|v| v.as_str().unwrap().to_owned()));
+                } else if mode == "apply" {
+                    return Err("apply requires an explicit verify_cmd".into());
+                }
+                let output = autoport_command(&cmd)?;
+                let report: Value = serde_json::from_slice(&output.stdout)
+                    .map_err(|_| format!("auto-port returned invalid JSON: {}", String::from_utf8_lossy(&output.stderr)))?;
+                let summary = report.get("reason").and_then(Value::as_str)
+                    .or_else(|| report.get("status").and_then(Value::as_str)).unwrap_or("unknown");
+                Ok((json!({"resultType":"complete","isError":!output.status.success(),
+                    "content":[{"type":"text","text":format!("Automatic port: {summary}")}],
+                    "structuredContent":report}), None))
+            }
             "doctor" => {
                 let run_probes = args
                     .get("compile_probes")
@@ -942,6 +979,11 @@ fn tool_definitions() -> Vec<Value> {
     unit_props["unit_slug"] = json!({ "type": "string", "description": "Migrated unit slug." });
 
     vec![
+        json!({"name":"auto_port","description":"Automatically translate an eligible pure Python int function into Blood. Preview is read-only. Verify records real legacy behavior, gates and fuzzes; apply requires a trusted verify_cmd and keeps legacy fallback outside the signed-i32 profile. Unsupported code is refused.",
+            "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"source_file":{"type":"string"},"symbol":{"type":"string"},
+                "mode":{"type":"string","enum":["preview","verify","apply"],"default":"preview"},"resume":{"type":"boolean"},
+                "iterations":{"type":"integer","minimum":1,"maximum":100000},"verify_cmd":{"type":"array","minItems":1,"items":{"type":"string"}}},
+                "required":["project_root","source_file","symbol"]}}),
         json!({
             "name": "doctor",
             "description": "Probe local Blood alpha toolchain and capability matrix.",
@@ -1344,6 +1386,6 @@ mod tests {
             .handle_rpc(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .await
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 14);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 15);
     }
 }

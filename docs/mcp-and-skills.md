@@ -26,6 +26,7 @@ Advertised in `server/discover`:
 
 | Tool | Required args | Optional args | Async task | UI resource |
 | --- | --- | --- | --- | --- |
+| `auto_port` | `project_root`, `source_file`, `symbol` | `mode`, `resume`, `iterations`, `verify_cmd` | No | None |
 | `doctor` | `project_root` | `compile_probes` | No | None |
 | `analyze` | `project_root` | `lang` | No | `ui://blood-anything/cockpit` |
 | `plan` | `project_root` | `limit` | No | Cockpit |
@@ -78,3 +79,5 @@ and fuzz. Check current receipt status again before proposing cut-over.
 Benchmark reports describe measurement scope rather than a universal speedup.
 Real lift needs an explicit verification command; unsupported native source
 integration must remain manual. See the [onboarding guide](releasing.md).
+
+For a supported pure Python integer function, start with `auto_port` in preview mode. See [automatic porting](automatic-porting.md) for the exact domain, safeguards and refusal conditions.

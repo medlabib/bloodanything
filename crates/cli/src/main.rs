@@ -6,7 +6,7 @@ use blood_anything_core::{
 };
 use blood_anything_fuzzer::{run_bench, run_fuzz, run_lift, run_rollback};
 use blood_anything_gate::{audit_unit, run_gate};
-use blood_anything_mcp::{McpServerState, plan_project, run_http, run_stdio};
+use blood_anything_mcp::{McpServerState, autoport_command, plan_project, run_http, run_stdio};
 use blood_anything_recorder::{RecordOptions, record_unit};
 use blood_anything_toolchain::{BloodToolchain, missing_toolchain_matrix};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -68,6 +68,24 @@ impl From<TargetArg> for BridgeTarget {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Deterministically port a supported Python int function; defaults to read-only preview
+    AutoPort {
+        project_root: PathBuf,
+        source_file: String,
+        symbol: String,
+        #[arg(long, conflicts_with="apply")]
+        verify: bool,
+        #[arg(long, conflicts_with="verify")]
+        apply: bool,
+        #[arg(long)]
+        resume: bool,
+        #[arg(long, default_value_t=100)]
+        iterations: usize,
+        #[arg(long, default_value_t=300)]
+        timeout: u64,
+        #[arg(last=true)]
+        verify_cmd: Vec<String>,
+    },
     /// Checks installed `blood` version & probes supported alpha features
     Doctor {
         #[arg(long)]
@@ -197,6 +215,18 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.cmd {
+        Commands::AutoPort { project_root, source_file, symbol, verify, apply, resume, iterations, timeout, verify_cmd } => {
+            let mut args = vec![project_root.to_string_lossy().into_owned(), source_file, symbol,
+                "--iterations".into(), iterations.to_string(), "--timeout".into(), timeout.to_string()];
+            if verify { args.push("--verify".into()); }
+            if apply { args.push("--apply".into()); }
+            if resume { args.push("--resume".into()); }
+            if !verify_cmd.is_empty() { args.push("--".into()); args.extend(verify_cmd); }
+            let output = autoport_command(&args).map_err(anyhow::Error::msg)?;
+            print!("{}", String::from_utf8_lossy(&output.stdout));
+            eprint!("{}", String::from_utf8_lossy(&output.stderr));
+            if !output.status.success() { std::process::exit(output.status.code().unwrap_or(1)); }
+        }
         Commands::Doctor {
             json,
             skip_probes,
