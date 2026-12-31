@@ -28,13 +28,17 @@ Advertised in `server/discover`:
 | --- | --- | --- | --- | --- |
 | `doctor` | `project_root` | `compile_probes` | No | None |
 | `analyze` | `project_root` | `lang` | No | `ui://blood-anything/cockpit` |
-| `record` | `project_root`, `unit_slug` | `from_tests_cmd`, `max_cases` | Yes | None |
+| `plan` | `project_root` | `limit` | No | Cockpit |
+| `register` | `project_root`, `unit_slug` | — | No | None |
+| `register_adapter` | `project_root`, `contract` | — | No | None |
+| `record` | `project_root`, `unit_slug` | `from_tests_cmd`, `inputs_jsonl`, `max_cases` | Yes | None |
 | `bridge` | `project_root`, `unit_slug` | `target`, `verify` | No | None |
 | `audit` | `project_root`, `unit_slug` | — | No | None |
 | `gate` | `project_root`, `unit_slug` | `verify` | Yes | `ui://blood-anything/cockpit` |
 | `fuzz` | `project_root`, `unit_slug` | `iterations`, `shrink` | Yes | None |
 | `bench` | `project_root`, `unit_slug` | `iters`, `samples` | Yes | `ui://blood-anything/cockpit` |
-| `lift` | `project_root`, `unit_slug` | `dry_run` | No | None |
+| `rollback` | `project_root`, `unit_slug` | `dry_run` | No | None |
+| `lift` | `project_root`, `unit_slug` | `dry_run`, `verify_cmd` | No | None |
 | `cockpit` | `project_root` | `unit_slug` | No | `ui://blood-anything/cockpit` |
 
 The `audit` tool is read-only and returns structured integrity failures and receipt status without requiring Blood. An intact audit does not replace behavioral verification by `gate`.

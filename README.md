@@ -82,6 +82,10 @@ More detail is in [`docs/architecture.md`](docs/architecture.md).
 - LLD / `wasm-ld` (`sudo apt-get install -y lld`) for `--target wasm`
 - Python 3.12+, Node.js 22+, or Go 1.22+ depending on the repo you are porting
 
+## Extending beyond built-in languages
+
+Explicit native JSONL adapters can migrate pure functions from Rust, C, C++, C#, and Go through the same recorder, gate and differential harness. See [native adapter contracts](docs/native-adapters.md); these are manual contracts, not automatic language frontends.
+
 ## Build
 
 ```sh

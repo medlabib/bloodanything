@@ -9,6 +9,7 @@ use blood_anything_core::{
     RecordedOutcome, SourceLang, UnitConfig, blake3_hex, load_unit_config, save_cases,
     save_effects, save_unit_config, sha256_file, unit_dir, write_atomic,
 };
+pub mod external;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -61,13 +62,16 @@ pub fn record_unit(opts: RecordOptions<'_>) -> Result<RecordResult, RecorderErro
                 record_ts_from_tests(opts.project_root, &unit, cmd, opts.max_cases)?
             }
             SourceLang::Go => record_go_from_tests(opts.project_root, &unit, cmd, opts.max_cases)?,
+            _ => return Err(RecorderError::Failed("external adapters require --inputs, not --from-tests".into())),
         };
         cases.extend(c);
         effects.extend(e);
     }
 
     if let Some(inputs_path) = opts.inputs_jsonl {
-        let (c, e) = record_from_inputs_file(opts.project_root, &unit, inputs_path)?;
+        let (c, e) = if unit.oracle_cmd.is_some() {
+            (external::record_inputs(opts.project_root,&unit,&fs::read_to_string(inputs_path)?,opts.max_cases)?,vec![])
+        } else { record_from_inputs_file(opts.project_root, &unit, inputs_path)? };
         cases.extend(c);
         effects.extend(e);
     }
@@ -573,8 +577,9 @@ fn record_from_inputs_file(
         SourceLang::Python => run_python_inputs(project_root, unit, &raw),
         SourceLang::TypeScript | SourceLang::JavaScript => run_node_inputs(project_root, unit, &raw),
         SourceLang::Go => Err(RecorderError::Failed(
-            "Go --inputs uses `go test` harness with BA_CASES_OUT".to_string(),
+            "Go --inputs uses `go test` harness with BA_CASES_OUT or an explicit external oracle".to_string(),
         )),
+        _ => Err(RecorderError::Failed("register an explicit external oracle".into())),
     }
 }
 

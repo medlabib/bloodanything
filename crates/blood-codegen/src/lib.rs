@@ -623,6 +623,7 @@ mod tests {
             bridge_artifact: None,
             wrapper_file: None,
             is_stateful: false,
+            oracle_cmd: None,
         };
         let adapter = adapter_for_version("0.0.26");
         let pkg = adapter.gen_package_blood(&unit, false);

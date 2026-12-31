@@ -83,6 +83,7 @@ pub fn analyze_project(
                 analyze_ts_file(&rel, &src, lang)?
             }
             SourceLang::Go => analyze_go_file(&rel, &src)?,
+            _ => Vec::new(), // Native adapters use explicit contracts; no inferred ABI.
         };
         units.extend(parsed_units);
     }
@@ -113,7 +114,7 @@ pub fn analyze_project(
                 run_node_profiler(project_root, cmd)
             }
             Some(SourceLang::Go) => run_go_profiler(project_root, cmd),
-            None => Ok(HashMap::new()),
+            _ => Ok(HashMap::new()),
         };
         if let Ok(stats) = prof_data {
             profiled = !stats.is_empty();
@@ -209,7 +210,7 @@ pub fn register_unit(root: &Path, reference: &str) -> Result<UnitConfig, Analyze
     }
     let config = UnitConfig { unit_id:found.unit_id.clone(),slug:found.slug.clone(),lang:found.lang,source_file:found.file.clone(),
         symbol:found.symbol.clone(),target:found.recommended_target,functions:found.functions.clone(),detected_effects:found.detected_effects.clone(),
-        legacy_loc:found.loc,bridge_artifact:None,wrapper_file:None,is_stateful:found.functions.iter().any(|f|f.is_method) };
+        legacy_loc:found.loc,bridge_artifact:None,wrapper_file:None,is_stateful:found.functions.iter().any(|f|f.is_method),oracle_cmd:None };
     save_unit_config(root,&config)?;
     Ok(config)
 }

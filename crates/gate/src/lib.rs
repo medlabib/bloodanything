@@ -1195,6 +1195,7 @@ mod tests {
             bridge_artifact: None,
             wrapper_file: None,
             is_stateful: false,
+            oracle_cmd: None,
         }
     }
 

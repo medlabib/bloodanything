@@ -109,7 +109,7 @@ def test_stdio_discover_skills_and_cockpit_with_live_blood_guide():
     # 5. JSON Schema 2020-12 & explicit project_root
     tools = resps[4]["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert {"doctor", "analyze", "plan", "register", "record", "bridge", "audit", "gate", "fuzz", "bench", "lift", "rollback", "cockpit"} == names
+    assert {"doctor", "analyze", "plan", "register", "register_adapter", "record", "bridge", "audit", "gate", "fuzz", "bench", "lift", "rollback", "cockpit"} == names
     for t in tools:
         assert "project_root" in t["inputSchema"]["required"]
 
@@ -324,3 +324,38 @@ def test_offline_audit_cli_and_mcp(tmp_path):
     }])
     assert resps[0]["result"]["structuredContent"] == report
     assert manifest.read_bytes() == before
+
+
+def test_adapter_protocol_and_plan(tmp_path):
+    import sys
+    project = tmp_path / "adapter"
+    project.mkdir()
+    (project / "legacy.c").write_text("int work(int x) { return x + 1; }\n")
+    (project / "oracle.py").write_text(
+        "import json, sys\nfor line in sys.stdin:\n"
+        "    print(json.dumps({'status':'return','v':json.loads(line)[0]+1}),flush=True)\n"
+    )
+    # A deliberately tiny protocol test double, not a native-language parity claim.
+    cfg = {
+        "unit_id":"legacy.c::work","slug":"legacy_c_work","lang":"c","source_file":"legacy.c",
+        "symbol":"work","target":"native","functions":[{"name":"work","start_line":1,"end_line":1,
+        "params":[{"name":"x","source_type":"int","blood_type":"i64"}],"return_source_type":"int",
+        "return_blood_type":"i64","is_async":False,"is_method":False,"class_name":None,
+        "detected_effects":[],"can_throw":False}],"detected_effects":[],"legacy_loc":1,
+        "bridge_artifact":None,"wrapper_file":None,"is_stateful":False,
+        "oracle_cmd":[sys.executable,"-u","oracle.py"]
+    }
+    contract = project / "contract.json"
+    contract.write_text(json.dumps(cfg))
+    inputs = project / "inputs.jsonl"
+    inputs.write_text('{"fn":"work","args":[4]}\n')
+    subprocess.run([BIN,"register-adapter",str(project),str(contract)],check=True,capture_output=True)
+    def plan():
+        return json.loads(subprocess.check_output([BIN,"plan",str(project)],text=True))["units"][0]
+    assert plan()["status"]=="needs_record"
+    recorded=subprocess.check_output([BIN,"record",str(project),cfg["slug"],"--inputs",str(inputs),"--json"],text=True)
+    assert json.loads(recorded)["cases_recorded"]==1
+    assert plan()["status"]=="recorded"
+    subprocess.run([BIN,"bridge",str(project),cfg["slug"]],check=True,capture_output=True)
+    assert plan()["status"]=="needs_gate"
+    assert (project/"blood"/cfg["slug"]/("ba_"+cfg["slug"]+"_host.h")).is_file()

@@ -47,6 +47,9 @@ pub fn scaffold_bridge(
 ) -> Result<BridgeResult, BridgeError> {
     let mut unit = load_unit_config(project_root, unit_slug)?;
     let target = target_override.unwrap_or_else(|| unit.lang.default_bridge_target());
+    if target != unit.lang.default_bridge_target() {
+        return Err(BridgeError::UnsupportedTarget(format!("{} to {}",unit.lang.as_str(),target.as_str())));
+    }
     unit.target = target;
 
     let blood_version = toolchain
@@ -122,16 +125,36 @@ pub fn scaffold_bridge(
             write_atomic(&p, generate_go_cgo_wrapper(&unit).as_bytes())?;
             p
         }
-        (_, BridgeTarget::Wasm) => {
-            let p = pkg_dir.join(format!("ba_{}_wasm.mjs", unit.slug));
-            write_atomic(&p, generate_ts_wasm_wrapper(&unit).as_bytes())?;
-            p
-        }
         (_, BridgeTarget::Native) => {
-            let p = pkg_dir.join(format!("ba_{}_wrapper.py", unit.slug));
-            write_atomic(&p, generate_python_ctypes_wrapper(&unit).as_bytes())?;
+            // A portable C ABI contract is consumable by C/C++, Rust FFI and C# P/Invoke.
+            // The host application owns allocation, thread hygiene and integration.
+            let p = pkg_dir.join(format!("ba_{}_host.h", unit.slug));
+            let prefix=export_prefix(&unit.slug);
+            let header=format!(r#"/* Generated native adapter contract. Pass UTF-8 function name and JSON argument array.
+ * Check blood_last_trap_code immediately after each call; rc=2 requests a larger buffer.
+ * rc=0 returns a JSON value; rc=1 returns a JSON error. Register each host thread first.
+ */
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+#ifdef __cplusplus
+extern "C" {{
+#endif
+int32_t blood_thread_enter(void);
+void blood_thread_leave(void);
+int32_t blood_last_trap_code(void);
+const char *blood_last_trap_msg(void);
+int32_t {prefix}_call(const uint8_t *, size_t, const uint8_t *, size_t,
+    uint8_t *, size_t, uint32_t *);
+#ifdef __cplusplus
+}}
+#endif
+"#);
+            write_atomic(&p,header.as_bytes())?;
             p
         }
+        _ => return Err(BridgeError::UnsupportedTarget(target.as_str().into())),
+
     };
 
     unit.wrapper_file = Some(

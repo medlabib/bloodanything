@@ -132,6 +132,10 @@ pub enum SourceLang {
     TypeScript,
     JavaScript,
     Go,
+    Rust,
+    C,
+    Cpp,
+    Csharp,
 }
 
 impl SourceLang {
@@ -141,6 +145,10 @@ impl SourceLang {
             SourceLang::TypeScript => "typescript",
             SourceLang::JavaScript => "javascript",
             SourceLang::Go => "go",
+            SourceLang::Rust => "rust",
+            SourceLang::C => "c",
+            SourceLang::Cpp => "cpp",
+            SourceLang::Csharp => "csharp",
         }
     }
 
@@ -150,14 +158,20 @@ impl SourceLang {
             "ts" | "tsx" | "mts" | "cts" => Some(SourceLang::TypeScript),
             "js" | "jsx" | "mjs" | "cjs" => Some(SourceLang::JavaScript),
             "go" => Some(SourceLang::Go),
+            "rs" => Some(SourceLang::Rust),
+            "c" => Some(SourceLang::C),
+            "cc" | "cpp" | "cxx" => Some(SourceLang::Cpp),
+            "cs" => Some(SourceLang::Csharp),
             _ => None,
         }
     }
 
+    pub fn requires_external_oracle(&self) -> bool { matches!(self, SourceLang::Rust | SourceLang::C | SourceLang::Cpp | SourceLang::Csharp) }
+
     pub fn default_bridge_target(&self) -> BridgeTarget {
         match self {
             SourceLang::TypeScript | SourceLang::JavaScript => BridgeTarget::Wasm,
-            SourceLang::Python | SourceLang::Go => BridgeTarget::Native,
+            _ => BridgeTarget::Native,
         }
     }
 }
@@ -607,6 +621,9 @@ pub struct UnitConfig {
     pub bridge_artifact: Option<String>,
     pub wrapper_file: Option<String>,
     pub is_stateful: bool,
+    /// Explicit JSONL subprocess adapter for pure legacy functions (no implicit code execution).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oracle_cmd: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -769,6 +786,30 @@ pub fn validate_unit_slug(slug: &str) -> Result<(), CoreError> {
     if !slug.is_empty() && slug.len() <= 240 && slug.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') {
         Ok(())
     } else { Err(CoreError::InvalidPath(format!("invalid unit slug: {slug}"))) }
+}
+
+/// Register an explicitly supplied native adapter contract. Never execute it here.
+pub fn register_external(root: &Path, cfg: &UnitConfig) -> Result<(), CoreError> {
+    validate_unit_slug(&cfg.slug)?;
+    if !(cfg.lang.requires_external_oracle() || cfg.lang==SourceLang::Go)
+        || cfg.target!=BridgeTarget::Native || cfg.is_stateful || !cfg.detected_effects.is_empty()
+        || cfg.functions.len()!=1 || cfg.functions[0].is_method || cfg.functions[0].is_async
+        || cfg.functions[0].name != cfg.symbol
+        || cfg.functions[0].params.iter().any(|p|p.name.is_empty())
+        || cfg.oracle_cmd.as_ref().is_none_or(|cmd|cmd.is_empty() || cmd[0].trim().is_empty())
+        || cfg.bridge_artifact.is_some() || cfg.wrapper_file.is_some() {
+        return Err(CoreError::InvalidPath("adapter requires one pure native function, explicit oracle_cmd, and no preassigned artifact/wrapper".into()));
+    }
+    let path=Path::new(&cfg.source_file);
+    if path.is_absolute() || path.components().any(|c| !matches!(c,std::path::Component::Normal(_))) {
+        return Err(CoreError::InvalidPath(cfg.source_file.clone()));
+    }
+    let resolved=root.join(path).canonicalize().map_err(|source|CoreError::Io{path:cfg.source_file.clone(),source})?;
+    let canonical_root=root.canonicalize().map_err(|source|CoreError::Io{path:root.display().to_string(),source})?;
+    if !resolved.is_file() || !resolved.starts_with(canonical_root) || unit_dir(root,&cfg.slug).join("unit.json").exists() {
+        return Err(CoreError::InvalidPath("source must be inside project and unit slug unused".into()));
+    }
+    save_unit_config(root,cfg)
 }
 
 pub fn load_unit_config(project_root: &Path, unit_slug: &str) -> Result<UnitConfig, CoreError> {

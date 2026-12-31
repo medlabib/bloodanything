@@ -229,7 +229,7 @@ mod tests {
             target:lang.default_bridge_target(),functions:vec![FunctionSignature{
                 name:"work".into(),start_line:start,end_line:end,params:vec![ParamSignature{name:"x".into(),source_type:"int".into(),blood_type:"i64".into()}],
                 return_source_type:"int".into(),return_blood_type:"i64".into(),is_async:false,is_method:false,class_name:None,detected_effects:vec![],can_throw:false}],
-            detected_effects:vec![],legacy_loc:2,bridge_artifact:None,wrapper_file:Some(wrapper.into()),is_stateful:false}
+            detected_effects:vec![],legacy_loc:2,bridge_artifact:None,wrapper_file:Some(wrapper.into()),is_stateful:false,oracle_cmd:None}
     }
     #[test] fn python_preserves_siblings_and_signature() {
         let src="from __future__ import annotations\nCONST = 9\n\ndef work(x: int = 2) -> int:\n    \"doc\"\n    return x + CONST\n\ndef sibling():\n    return CONST\n";

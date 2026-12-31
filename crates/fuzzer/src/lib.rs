@@ -477,7 +477,7 @@ pub fn run_bench(
     let leg_p50 = leg_hist.value_at_quantile(0.50) as f64;
     let bl_p50 = bl_hist.value_at_quantile(0.50) as f64;
     let speedup = leg_p50 / bl_p50.max(0.01);
-    let verdict = if speedup >= 1.05 {
+    let verdict = if unit.oracle_cmd.is_some() { format!("measured {speedup:.2}x (legacy JSONL round-trip vs Blood call; not an in-process speedup)") } else if speedup >= 1.05 {
         format!("ship ({speedup:.2}x faster)")
     } else if speedup >= 0.90 {
         format!("parity ({speedup:.2}x; consider batching for larger win)")
@@ -527,6 +527,11 @@ impl OracleDaemon {
         unit: &UnitConfig,
         fn_name: &str,
     ) -> Result<Self, FuzzerError> {
+        if let Some(cmd)=unit.oracle_cmd.as_ref().filter(|c|!c.is_empty()) {
+            let mut command=Command::new(&cmd[0]);
+            command.args(&cmd[1..]).current_dir(project_root).env("BA_FUNCTION",fn_name);
+            return Self::spawn_cmd(command);
+        }
         let cmd = match unit.lang {
             SourceLang::Python => {
                 let code = r#"
@@ -590,11 +595,7 @@ for await (const line of rl) {
                 ]);
                 c
             }
-            SourceLang::Go => {
-                return Err(FuzzerError::Failed(
-                    "Go dynamic fuzz invoke requires compiled test harness".to_string(),
-                ));
-            }
+            _ => { return Err(FuzzerError::Failed("dynamic fuzz requires an explicit compiled JSONL oracle".into())); }
         };
         let mut cmd = cmd;
         cmd.current_dir(project_root);
@@ -719,24 +720,7 @@ fn parse_bridge_outcome(stdout: &[u8]) -> Result<RecordedOutcome, FuzzerError> {
     let txt = String::from_utf8_lossy(stdout).trim().to_string();
     let v: serde_json::Value = serde_json::from_str(&txt)
         .map_err(|e| FuzzerError::Failed(format!("invalid outcome JSON `{txt}`: {e}")))?;
-    if v.get("status").and_then(|s| s.as_str()) == Some("return") {
-        Ok(RecordedOutcome::Return(CanonicalValue::from_json(
-            v.get("v").unwrap_or(&serde_json::Value::Null),
-        )))
-    } else {
-        Ok(RecordedOutcome::Throw {
-            error_type: v
-                .get("t")
-                .and_then(|s| s.as_str())
-                .unwrap_or("Error")
-                .to_string(),
-            message: v
-                .get("m")
-                .and_then(|s| s.as_str())
-                .unwrap_or("")
-                .to_string(),
-        })
-    }
+    Ok(blood_anything_recorder::external::parse_outcome(&v)?)
 }
 
 fn bench_all_legacy(
@@ -747,6 +731,19 @@ fn bench_all_legacy(
     iters: u64,
     samples: usize,
 ) -> Result<(Vec<f64>, f64, f64), FuzzerError> {
+    if unit.oracle_cmd.is_some() {
+        let mut daemon=OracleDaemon::spawn_legacy(project_root,unit,fn_name)?;
+        let mut measure=|n:u64| -> Result<f64,FuzzerError> {
+            let start=Instant::now();
+            for _ in 0..n {daemon.call(args)?;}
+            Ok(start.elapsed().as_secs_f64()*1_000_000.0)
+        };
+        measure(5)?;
+        let times=(0..samples).map(|_|measure(iters)).collect::<Result<Vec<_>,_>>()?;
+        let base=measure(iters)?;
+        let ten=measure(iters.saturating_mul(10))?;
+        return Ok((times,base,ten));
+    }
     let args_json =
         serde_json::to_string(&args.iter().map(CanonicalValue::to_json).collect::<Vec<_>>())?;
     match unit.lang {
@@ -846,7 +843,7 @@ console.log(JSON.stringify({ samples: out, base, ten }));
             }
             parse_bench_json(&out.stdout, samples)
         }
-        SourceLang::Go => Ok((vec![1000.0; samples], 1000.0, 10_000.0)),
+        _ => Err(FuzzerError::Failed("legacy benchmark requires an explicit compiled JSONL oracle; no synthetic measurements".into())),
     }
 }
 

@@ -539,6 +539,10 @@ impl McpServerState {
                     "typescript" | "ts" => Some(SourceLang::TypeScript),
                     "javascript" | "js" => Some(SourceLang::JavaScript),
                     "go" => Some(SourceLang::Go),
+                    "rust" => Some(SourceLang::Rust),
+                    "c" => Some(SourceLang::C),
+                    "cpp" => Some(SourceLang::Cpp),
+                    "csharp" => Some(SourceLang::Csharp),
                     _ => None,
                 });
                 let report = analyze_project(&root, lang, None).map_err(|e| e.to_string())?;
@@ -562,6 +566,11 @@ impl McpServerState {
                 let report=plan_project(&root,limit)?;
                 Ok((json!({"resultType":"complete","content":[{"type":"text","text":format!("Migration plan: {} units",report["unit_count"])}],"structuredContent":report,"_meta":{"ui":{"resourceUri":COCKPIT_URI}}}),None))
             }
+            "register_adapter" => {
+                let cfg:blood_anything_core::UnitConfig=serde_json::from_value(args.get("contract").cloned().ok_or("missing contract")?).map_err(|e|e.to_string())?;
+                blood_anything_core::register_external(&root,&cfg).map_err(|e|e.to_string())?;
+                Ok((json!({"resultType":"complete","content":[{"type":"text","text":format!("Registered native adapter {}",cfg.slug)}],"structuredContent":cfg}),None))
+            }
             "register" => {
                 let unit=register_unit(&root,req_str(args,"unit_slug")?).map_err(|e|e.to_string())?;
                 Ok((json!({"resultType":"complete","content":[{"type":"text","text":format!("Registered {}",unit.slug)}],"structuredContent":unit}),None))
@@ -578,11 +587,18 @@ impl McpServerState {
                     .as_ref()
                     .map(|t| t.version.as_str())
                     .unwrap_or("");
+                let input_path=args.get("inputs_jsonl").and_then(Value::as_str).map(|p|root.join(p));
+                if let Some(ref path)=input_path {
+                    let resolved=path.canonicalize().map_err(|e|e.to_string())?;
+                    if !resolved.starts_with(root.canonicalize().map_err(|e|e.to_string())?) {
+                        return Err("inputs_jsonl must be within project root".into());
+                    }
+                }
                 let res = record_unit(RecordOptions {
                     project_root: &root,
                     unit_slug: slug,
                     from_tests_cmd: cmd_vec.as_deref(),
-                    inputs_jsonl: None,
+                    inputs_jsonl: input_path.as_deref(),
                     max_cases,
                     float_tolerance: None,
                     blood_version: blood_ver,
@@ -958,6 +974,8 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({"name":"plan","description":"Read-only migration ledger with current evidence, constraints, dependency hints, and next tool. Does not run code.",
             "annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":500}},"required":["project_root"]}}),
+        json!({"name":"register_adapter","description":"Register a trusted native pure-function JSONL oracle contract without executing it.",
+            "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"contract":{"type":"object"}},"required":["project_root","contract"]}}),
         json!({"name":"register","description":"Register a unique analyzed unit before recording; use full unit_id if ambiguous.",
             "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"unit_slug":{"type":"string"}},"required":["project_root","unit_slug"]}}),
         json!({
@@ -970,6 +988,7 @@ fn tool_definitions() -> Vec<Value> {
                     "project_root": { "type": "string" },
                     "unit_slug": { "type": "string" },
                     "from_tests_cmd": { "type": "array", "items": { "type": "string" } },
+                    "inputs_jsonl": { "type":"string", "description":"Project-relative JSONL inputs for the oracle." },
                     "max_cases": { "type": "integer" }
                 },
                 "required": ["project_root", "unit_slug"]
@@ -1323,6 +1342,6 @@ mod tests {
             .handle_rpc(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .await
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 13);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 14);
     }
 }

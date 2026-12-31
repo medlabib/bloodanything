@@ -30,6 +30,10 @@ enum LangArg {
     Typescript,
     Javascript,
     Go,
+    Rust,
+    C,
+    Cpp,
+    Csharp,
 }
 
 impl From<LangArg> for SourceLang {
@@ -39,6 +43,10 @@ impl From<LangArg> for SourceLang {
             LangArg::Typescript => SourceLang::TypeScript,
             LangArg::Javascript => SourceLang::JavaScript,
             LangArg::Go => SourceLang::Go,
+            LangArg::Rust => SourceLang::Rust,
+            LangArg::C => SourceLang::C,
+            LangArg::Cpp => SourceLang::Cpp,
+            LangArg::Csharp => SourceLang::Csharp,
         }
     }
 }
@@ -84,6 +92,8 @@ enum Commands {
     },
     /// Read migration status and recommended next actions without changing the project
     Plan { #[arg(default_value=".")] project_root: PathBuf, #[arg(long,default_value_t=50)] limit: usize },
+    /// Register an explicit native JSONL oracle contract (Rust, C, C++, C#, Go)
+    RegisterAdapter { project_root: PathBuf, contract: PathBuf },
     /// Register an unambiguous analyzed unit for recording
     Register { project_root: PathBuf, unit: String },
     /// Captures I/O, errors, & effect traces into lockfile-pinned fixtures
@@ -263,6 +273,11 @@ async fn main() -> Result<()> {
             }
         }
         Commands::Plan {project_root,limit} => { println!("{}", serde_json::to_string_pretty(&plan_project(&project_root,limit).map_err(anyhow::Error::msg)?)?); }
+        Commands::RegisterAdapter {project_root,contract} => {
+            let cfg: blood_anything_core::UnitConfig=serde_json::from_slice(&std::fs::read(contract)?)?;
+            blood_anything_core::register_external(&project_root,&cfg)?;
+            println!("{}",serde_json::to_string_pretty(&cfg)?);
+        }
         Commands::Register {project_root,unit} => { println!("{}", serde_json::to_string_pretty(&register_unit(&project_root,&unit)?)?); }
         Commands::Record {
             project_root,
