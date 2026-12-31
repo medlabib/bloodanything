@@ -2,6 +2,12 @@
 
 ## Unreleased — deterministic automatic porting
 
+- P24: Support typed native scalar locals, straight-line rebinding and
+  nonnegative proven division across five profiles. Build native oracles
+  outside the source hierarchy, reject undeclared/oversized artifacts and
+  restore previous oracle state on failed resume. Bound ABI buffers across
+  native, Python, Go and Wasm paths; stream evidence hashing.
+
 - P23: Add guarded Go/cgo, C/C++, Rust and C# native caller integration,
   per-file application/recovery, explicit host link/load metadata, and
   real grouped native host-build checks. Preserve legacy fallback, check ABI

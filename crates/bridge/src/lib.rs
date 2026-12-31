@@ -346,7 +346,9 @@ class BloodPortedError(Exception):
 
 def _ensure_thread_entered() -> None:
     if not getattr(_TLS, "blood_entered", False):
-        _LIB.blood_thread_enter()
+        rc = _LIB.blood_thread_enter()
+        if rc != 0:
+            raise BloodRuntimeTrapError(f"blood thread registration failed rc={{rc}}")
         _TLS.blood_entered = True
         _TLS.out_cap = 4096
         _TLS.out_arr = (ctypes.c_uint8 * 4096)()
@@ -373,16 +375,23 @@ def call_blood(fn_name: str, *args: Any) -> Any:
     _ensure_thread_entered()
     fn_entry = _FN_CACHE.get(fn_name)
     if fn_entry is None:
-        fn_entry = _as_u8_buf(fn_name.encode("utf-8"))
-        _FN_CACHE[fn_name] = fn_entry
+        name = fn_name.encode("utf-8")
+        if len(name) > 1024 * 1024:
+            raise BloodRuntimeTrapError("Blood function name exceeds size budget")
+        fn_entry = _as_u8_buf(name)
+        if len(_FN_CACHE) < 1024:
+            _FN_CACHE[fn_name] = fn_entry
     fn_buf, fn_len = fn_entry
     args_bytes = json.dumps(list(args), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(args_bytes) > 64 * 1024 * 1024:
+        raise BloodRuntimeTrapError("Blood input exceeds size budget")
     args_buf, args_len = _as_u8_buf(args_bytes)
 
     actual = _TLS.actual
     for _ in range(4):
         out_arr = _TLS.out_arr
         cap = _TLS.out_cap
+        actual.value = 0
         rc = _LIB.{prefix}_call(
             fn_buf, fn_len,
             args_buf, args_len,
@@ -395,10 +404,14 @@ def call_blood(fn_name: str, *args: Any) -> Any:
             msg = msg_ptr.decode("utf-8", "replace") if msg_ptr else f"trap code {{trap}}"
             raise BloodRuntimeTrapError(f"Blood trap {{trap}}: {{msg}}")
         if rc == 2:
-            new_cap = max(cap * 2, actual.value + 64)
+            new_cap = min(64 * 1024 * 1024, max(cap * 2, actual.value + 64))
+            if actual.value > 64 * 1024 * 1024 or new_cap <= cap:
+                raise BloodRuntimeTrapError("Blood output exceeds size budget")
             _TLS.out_cap = new_cap
             _TLS.out_arr = (ctypes.c_uint8 * new_cap)()
             continue
+        if actual.value > cap:
+            raise BloodRuntimeTrapError("Blood output exceeds buffer")
         payload = ctypes.string_at(out_arr, actual.value).decode("utf-8")
         if rc == 0:
             return json.loads(payload)
@@ -461,13 +474,19 @@ const SCRATCH_OUT_CAP = 65536;
 let _state = null;
 let _instancePromise = null;
 
+function allocChecked(ex, size, align) {{
+  const ptr = ex.blood_alloc(size, align) >>> 0;
+  if (!ptr || ptr + size > ex.memory.buffer.byteLength) throw new Error("Wasm allocation failed");
+  return ptr;
+}}
+
 function initState(exports) {{
   if (typeof exports.__wasm_call_ctors === "function") {{
     exports.__wasm_call_ctors();
   }}
-  const inPtr = exports.blood_alloc(SCRATCH_IN_CAP, 16) >>> 0;
-  const outPtr = exports.blood_alloc(SCRATCH_OUT_CAP, 16) >>> 0;
-  const lenPtr = exports.blood_alloc(4, 4) >>> 0;
+  const inPtr = allocChecked(exports, SCRATCH_IN_CAP, 16);
+  const outPtr = allocChecked(exports, SCRATCH_OUT_CAP, 16);
+  const lenPtr = allocChecked(exports, 4, 4);
   _state = {{ ex: exports, inPtr, outPtr, lenPtr, inCap: SCRATCH_IN_CAP, outCap: SCRATCH_OUT_CAP }};
   return _state;
 }}
@@ -487,7 +506,7 @@ export async function loadBloodModule(wasmBytes) {{
       const bytes = wasmBytes ?? (await readFile(WASM_PATH));
       const {{ instance }} = await WebAssembly.instantiate(bytes, {{}});
       return initState(instance.exports).ex;
-    }})();
+    }})().catch(err => {{ _instancePromise = null; throw err; }});
   }}
   return _instancePromise;
 }}
@@ -497,12 +516,13 @@ function invokeWithState(st, fnName, args) {{
   const fnBytes = enc.encode(fnName);
   const argsBytes = enc.encode(JSON.stringify(args));
   const neededIn = fnBytes.length + argsBytes.length;
+  if (neededIn > 64 * 1024 * 1024) throw new Error("Wasm input exceeds size budget");
 
   let fnPtr = st.inPtr;
   let argsPtr = st.inPtr + fnBytes.length;
   let tempIn = false;
   if (neededIn > st.inCap) {{
-    fnPtr = ex.blood_alloc(Math.max(1, neededIn), 16) >>> 0;
+    fnPtr = allocChecked(ex, Math.max(1, neededIn), 16);
     argsPtr = fnPtr + fnBytes.length;
     tempIn = true;
   }}
@@ -517,16 +537,21 @@ function invokeWithState(st, fnName, args) {{
     u8.set(argsBytes, argsPtr);
 
     for (let attempt = 0; attempt < 4; attempt++) {{
+      new DataView(ex.memory.buffer).setUint32(lenPtr, 0, true);
       const rc = ex.{prefix}_call(fnPtr, fnBytes.length, argsPtr, argsBytes.length, outPtr, outCap, lenPtr);
       const dv = new DataView(ex.memory.buffer);
       const actualLen = dv.getUint32(lenPtr, true);
       if (rc === 2) {{
+        const cap = Math.min(64 * 1024 * 1024, Math.max(outCap * 2, actualLen + 64));
+        if (actualLen > 64 * 1024 * 1024 || cap <= outCap) throw new Error("Wasm output exceeds size budget");
+        const ptr = allocChecked(ex, cap, 16);
         if (tempOut) ex.blood_free(outPtr, outCap);
-        outCap = Math.max(outCap * 2, actualLen + 64);
-        outPtr = ex.blood_alloc(outCap, 16) >>> 0;
+        outCap = cap;
+        outPtr = ptr;
         tempOut = true;
         continue;
       }}
+      if (actualLen > outCap || outPtr + actualLen > ex.memory.buffer.byteLength) throw new Error("Wasm output exceeds buffer");
       const slice = new Uint8Array(ex.memory.buffer).subarray(outPtr, outPtr + actualLen);
       const text = dec.decode(slice);
       if (rc === 0) return JSON.parse(text);
@@ -645,6 +670,9 @@ func CallBlood(fnName string, args ...any) (json.RawMessage, error) {{
 		argsPtr = (*C.uint8_t)(unsafe.Pointer(&argsBytes[0]))
 	}}
 
+	if len(argsBytes) > (64 * 1024 * 1024 - 256)/2 {{
+		return nil, errors.New("blood input exceeds size budget")
+	}}
 	capSize := len(argsBytes)*2 + 256
 	for attempt := 0; attempt < 4; attempt++ {{
 		outBuf := make([]byte, capSize)
@@ -663,7 +691,11 @@ func CallBlood(fnName string, args ...any) (json.RawMessage, error) {{
 			if uint64(outLen) > 64 * 1024 * 1024 {{
 				return nil, errors.New("blood output exceeds size budget")
 			}}
-			capSize = int(outLen) + 64
+			next := int(outLen) + 64
+			if next < capSize * 2 {{ next = capSize * 2 }}
+			if next > 64 * 1024 * 1024 {{ next = 64 * 1024 * 1024 }}
+			if next <= capSize {{ return nil, errors.New("blood output resize budget exhausted") }}
+			capSize = next
 			continue
 		}}
 		if uint64(outLen) > uint64(len(outBuf)) {{

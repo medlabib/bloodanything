@@ -1,9 +1,13 @@
 public static class Core {
     public static long Score(long x, long y) {
         if (x < 0) { return y * 3; }
-        return x * 2 + y;
+        long result = x * 2;
+        result += y;
+        return result;
     }
     public static bool Valid(long x) {
-        return x >= 0 && x < 100;
+        if (x < 0) { return false; }
+        long half = x / 2;
+        return half < 50;
     }
 }

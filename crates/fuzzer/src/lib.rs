@@ -748,9 +748,8 @@ impl PortInvoker {
 }
 
 fn parse_bridge_outcome(stdout: &[u8]) -> Result<RecordedOutcome, FuzzerError> {
-    let txt = String::from_utf8_lossy(stdout).trim().to_string();
-    let v: serde_json::Value = serde_json::from_str(&txt)
-        .map_err(|e| FuzzerError::Failed(format!("invalid outcome JSON `{txt}`: {e}")))?;
+    let v:serde_json::Value=serde_json::from_slice(stdout)
+        .map_err(|e|FuzzerError::Failed(format!("invalid oracle outcome JSON: {e}")))?;
     Ok(blood_anything_recorder::external::parse_outcome(&v)?)
 }
 
@@ -941,27 +940,40 @@ if (!replayKey) throw new Error("Wasm module lacks *_call_replay export");
 const replayFn = ex[replayKey];
 const enc = new TextEncoder();
 const dec = new TextDecoder("utf-8", { fatal: true });
+function allocChecked(size, align) {
+  if (size > 64 * 1024 * 1024) throw new Error("Wasm allocation exceeds size budget");
+  const ptr = ex.blood_alloc(size, align) >>> 0;
+  if (!ptr || ptr + size > ex.memory.buffer.byteLength) throw new Error("Wasm allocation failed");
+  return ptr;
+}
 const fnBytes = enc.encode(fnName);
 const argsBytes = enc.encode(argsJson);
 const effBytes = enc.encode(effJson);
-const fnPtr = ex.blood_alloc(Math.max(1, fnBytes.length), 16) >>> 0;
-const argsPtr = ex.blood_alloc(Math.max(1, argsBytes.length), 16) >>> 0;
-const effPtr = ex.blood_alloc(Math.max(1, effBytes.length), 16) >>> 0;
+const fnPtr = allocChecked(Math.max(1, fnBytes.length), 16);
+const argsPtr = allocChecked(Math.max(1, argsBytes.length), 16);
+const effPtr = allocChecked(Math.max(1, effBytes.length), 16);
 let outCap = 65536;
-let outPtr = ex.blood_alloc(outCap, 16) >>> 0;
-const lenPtr = ex.blood_alloc(4, 4) >>> 0;
+let outPtr = allocChecked(outCap, 16);
+const lenPtr = allocChecked(4, 4);
 new Uint8Array(ex.memory.buffer).set(fnBytes, fnPtr);
 new Uint8Array(ex.memory.buffer).set(argsBytes, argsPtr);
 new Uint8Array(ex.memory.buffer).set(effBytes, effPtr);
-const callOnce = () => {
+const callOnce = (attempt=0) => {
+  if (attempt >= 5) throw new Error("Wasm replay resize budget exhausted");
+  new DataView(ex.memory.buffer).setUint32(lenPtr, 0, true);
   const rc = replayFn(fnPtr, fnBytes.length, argsPtr, argsBytes.length, effPtr, effBytes.length, outPtr, outCap, lenPtr);
   const actualLen = new DataView(ex.memory.buffer).getUint32(lenPtr, true);
   if (rc === 2) {
+    const cap = Math.min(64 * 1024 * 1024, Math.max(outCap * 2, actualLen + 64));
+    if (actualLen > 64 * 1024 * 1024 || cap <= outCap) throw new Error("Wasm output exceeds size budget");
+    const ptr = allocChecked(cap, 16);
+    if (!ptr || ptr + cap > ex.memory.buffer.byteLength) throw new Error("Wasm output allocation failed");
     ex.blood_free(outPtr, outCap);
-    outCap = Math.max(outCap * 2, actualLen + 64);
-    outPtr = ex.blood_alloc(outCap, 16) >>> 0;
-    return callOnce();
+    outCap = cap;
+    outPtr = ptr;
+    return callOnce(attempt+1);
   }
+  if (actualLen > outCap || outPtr + actualLen > ex.memory.buffer.byteLength) throw new Error("Wasm output exceeds buffer");
   const txt = dec.decode(new Uint8Array(ex.memory.buffer).subarray(outPtr, outPtr + actualLen));
   if (rc !== 0) throw new Error(`replay rc=${rc}: ${txt}`);
   return JSON.parse(txt);

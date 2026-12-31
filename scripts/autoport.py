@@ -646,7 +646,7 @@ class TypedScriptTranslator(Translator):
 NATIVE_EXTENSIONS = {".go":"go", ".c":"c", ".cpp":"cpp", ".cc":"cpp", ".cxx":"cpp", ".rs":"rust", ".cs":"csharp"}
 NATIVE_PROFILES = {lang: f"{lang}-int32-v1" for lang in set(NATIVE_EXTENSIONS.values())}
 NATIVE_LABELS = {"go":"Go","c":"C","cpp":"C++","rust":"Rust","csharp":"C#"}
-NATIVE_TOKEN = re.compile(r"\s+|//[^\r\n]*|/\*[\s\S]*?\*/|==|!=|<=|>=|&&|\|\||->|:=|\+\+|--|[A-Za-z_][A-Za-z0-9_]*|[0-9]+(?:i64|LL|ll|L|l)?|[{}():;,=+*!<>-]")
+NATIVE_TOKEN = re.compile(r"\s+|//[^\r\n]*|/\*[\s\S]*?\*/|==|!=|<=|>=|&&|\|\||->|:=|\+=|-=|\*=|\+\+|--|[A-Za-z_][A-Za-z0-9_]*|[0-9]+(?:i64|LL|ll|L|l)?|[{}():;,=+*!<>/-]")
 NATIVE_RESERVED = TS_RESERVED | set("""bool int64 int64_t i64 long _Bool int uint void func fn var
     pub match crate self Self mod use unsafe move mut ref trait impl struct enum union extern
     static signed unsigned double float char short typedef sizeof volatile register auto
@@ -729,7 +729,7 @@ class NativeScalarParser(TypedScriptParser):
             self.error("unsupported native expression")
         ops={"||":(1,ast.Or),"&&":(2,ast.And),"==":(3,ast.Eq),"!=":(3,ast.NotEq),
              "<":(4,ast.Lt),">":(4,ast.Gt),"<=":(4,ast.LtE),">=":(4,ast.GtE),
-             "+":(5,ast.Add),"-":(5,ast.Sub),"*":(6,ast.Mult)}
+             "+":(5,ast.Add),"-":(5,ast.Sub),"*":(6,ast.Mult),"/":(6,ast.FloorDiv)}
         while self.peek() in ops and ops[self.peek()][0]>=min_precedence:
             operator,_,line=self.take()
             precedence,kind=ops[operator]
@@ -753,6 +753,33 @@ class NativeScalarParser(TypedScriptParser):
             return
         self.error("expected statement terminator")
 
+    def local_declaration(self,token,line):
+        lang=self.lang
+        mutable=True
+        if lang=="go":
+            name=self.name()
+            kind,_,_=self.take()
+        elif lang=="rust":
+            mutable=self.accept("mut")
+            name=self.name()
+            self.take(":")
+            kind,_,_=self.take()
+        else:
+            mutable=token!="const"
+            kind=self.take()[0] if token=="const" else token
+            name=self.name()
+        if kind not in (self.type_name,"bool","_Bool" if lang=="c" else "bool"):
+            self.error("locals must be explicitly signed 64-bit integers or booleans")
+        self.take("=")
+        value=self.expression()
+        self.end_statement()
+        self.bind(name)
+        self.local_types[name]="i64" if kind==self.type_name else "bool"
+        if mutable:
+            self.mutable.add(name)
+        value.native_expected=self.local_types[name]
+        return ast.Assign(targets=[ast.Name(id=name,ctx=ast.Store())],value=value,lineno=line)
+
     def block(self):
         _,offset,_=self.take("{")
         body=[]
@@ -774,6 +801,25 @@ class NativeScalarParser(TypedScriptParser):
                 yes,_,_=self.block()
                 no=self.block()[0] if self.accept("else") else []
                 body.append(ast.If(test=condition,body=yes,orelse=no,lineno=line))
+                if self.lang=="go":
+                    self.accept(";")
+            elif ((self.lang=="go" and token=="var")
+                  or (self.lang=="rust" and token=="let")
+                  or (self.lang in ("c","cpp","csharp") and token in (self.type_name,"bool","_Bool","const"))):
+                body.append(self.local_declaration(token,line))
+            elif token in self.mutable and self.peek() in ("=","+=","-=","*="):
+                operator,_,_=self.take()
+                value=self.expression()
+                self.end_statement()
+                if operator!="=":
+                    if self.local_types[token]!="i64":
+                        self.error("augmented assignment requires an integer binding")
+                    value=ast.BinOp(left=ast.Name(id=token,ctx=ast.Load(),lineno=line),
+                                    op={"+=":ast.Add,"-=":ast.Sub,"*=":ast.Mult}[operator](),
+                                    right=value,lineno=line)
+                    value.native_bits=64
+                value.native_expected=self.local_types[token]
+                body.append(ast.Assign(targets=[ast.Name(id=token,ctx=ast.Store())],value=value,lineno=line))
             else:
                 self.error(f"unsupported native statement {token}")
         _,_,end=self.take("}")
@@ -801,8 +847,11 @@ class NativeScalarParser(TypedScriptParser):
         funcs=[]
         seen=set()
         type_name={"go":"int64","c":"int64_t","cpp":"int64_t","rust":"i64","csharp":"long"}[lang]
+        self.type_name=type_name
         while self.peek() != ("}" if lang=="csharp" else "<eof>"):
             self.names=set()
+            self.local_types={}
+            self.mutable=set()
             line=self.tokens[self.i][2]
             if lang=="go":
                 self.take("func")
@@ -840,6 +889,9 @@ class NativeScalarParser(TypedScriptParser):
                         names=[self.name()]
                     for name in names:
                         self.bind(name)
+                        self.local_types[name]="i64"
+                        if lang!="rust":
+                            self.mutable.add(name)
                         params.append(ast.arg(arg=name,annotation=ast.Name(id="int")))
                     if not self.accept(","):
                         break
@@ -874,6 +926,9 @@ class NativeScalarTranslator(Translator):
         code,bounds=super().expr(node,env)
         if bounds is not None and getattr(node,"native_bits",64)==32 and not MIN_INPUT<=bounds[0]<=bounds[1]<=MAX_INPUT:
             fail(node,"cannot prove narrow integer intermediate fits signed i32")
+        expected=getattr(node,"native_expected",None)
+        if expected is not None and (bounds is None)!=(expected=="bool"):
+            fail(node,"unsupported implicit conversion in native scalar assignment")
         return code,bounds
 
     def lower(self):
@@ -1628,51 +1683,89 @@ internal static class BAOracleDriver {{
     return ["@dotnet","out/oracle.dll"]
 
 
+def native_oracle_files(folder):
+    """Bound complete, regular-file-only oracle inventory; no project symlinks."""
+    require(folder.is_dir() and not folder.is_symlink(),"missing or linked native oracle directory")
+    files={}
+    directories=[folder]
+    entries=total=0
+    while directories:
+        for path in directories.pop().iterdir():
+            entries+=1
+            require(entries<=500,"native oracle entry inventory exceeds budget")
+            require(not path.is_symlink(),"unexpected native oracle symlink")
+            if path.is_dir():
+                directories.append(path)
+                continue
+            require(path.is_file(),"unexpected native oracle artifact type")
+            size=path.stat().st_size
+            total+=size
+            require(size<=134217728 and total<=536870912,"native oracle artifact exceeds size budget")
+            with path.open("rb") as stream:
+                digest=hashlib.sha256()
+                for chunk in iter(lambda:stream.read(65536),b""):
+                    digest.update(chunk)
+            files[path.relative_to(folder).as_posix()]=digest.hexdigest()
+            require(len(files)<=200,"native oracle file inventory exceeds budget")
+    require(files,"empty native oracle inventory")
+    return dict(sorted(files.items()))
+
+
 def validate_native_oracle(root, plan, manifest_path):
-    require(manifest_path.is_file(),"missing automatic native oracle manifest")
+    require(manifest_path.is_file() and manifest_path.stat().st_size<=1048576,"missing or oversized automatic native oracle manifest")
     manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
     require(manifest.get("schema_version")==1 and manifest.get("source_sha256")==plan["source_sha256"]
             and manifest.get("unit_id")==plan["unit_id"],"native oracle manifest identity mismatch")
     state=safe_path(root,f'.blood-anything/units/{plan["unit_slug"]}/oracle')
     files=manifest.get("files")
-    require(isinstance(files,dict) and 1<=len(files)<=200,"invalid native oracle file inventory")
-    for relative,digest in files.items():
-        path=safe_path(root,relative)
-        require(path.is_relative_to(state) and path.is_file() and path.stat().st_size<=134217728 and sha(path.read_bytes())==digest,
-                "native oracle artifact changed")
+    expected={(state/relative).relative_to(root).as_posix():digest for relative,digest in native_oracle_files(state).items()}
+    require(files==expected,"native oracle artifact changed or inventory mismatch")
     require(plan["source_sha256"] in files.values(),"native source snapshot is not in oracle inventory")
     cmd=manifest.get("oracle_cmd")
     require(isinstance(cmd,list) and cmd and all(isinstance(s,str) and s for s in cmd),"invalid native oracle command")
+    # The generated executable or protocol driver must also be inventoried.
+    require(any(s.startswith("./") and s[2:] in files for s in cmd),"native oracle command is not bound to an artifact")
     return manifest
 
 
 def prepare_native_oracle(root,plan,fn,original,state,timeout,resume):
     manifest_path=safe_path(root,state.relative_to(root)/"autoport-oracle.json")
+    old_manifest=None
     if resume:
         validate_native_oracle(root,plan,manifest_path)
+        old_manifest=manifest_path.read_bytes()
     final=safe_path(root,state.relative_to(root)/"oracle")
     if not resume:
         require(not final.exists() and not manifest_path.exists(),"native oracle already exists")
     temp=Path(tempfile.mkdtemp(prefix="oracle-build-",dir=state))
     previous=None
+    installed=False
+    committed=False
     try:
         compiler={"go":compile_go_oracle,"c":compile_c_oracle,"cpp":compile_c_oracle,
                   "rust":compile_rust_oracle,"csharp":compile_csharp_oracle}[plan["lang"]]
-        relative_cmd=compiler(temp,fn,plan,original,timeout)
-        files={}
-        for path in sorted(temp.rglob("*")):
-            require(not path.is_symlink(),"compiler created an unsupported oracle symlink")
-            if path.is_file():
-                relative=(final/path.relative_to(temp)).relative_to(root).as_posix()
-                require(path.stat().st_size<=134217728,"native oracle artifact exceeds size budget")
-                files[relative]=sha(path.read_bytes())
-        require(1<=len(files)<=200,"native oracle artifact inventory exceeds budget")
+        # Build outside the project hierarchy: ancestor Go workspaces, .NET
+        # global.json/Directory.Build.* and local build files cannot affect the
+        # isolated original-source oracle. Copy the bounded exact inventory into
+        # a sibling staging directory before atomically replacing project state.
+        with tempfile.TemporaryDirectory(prefix="ba-native-oracle-") as build:
+            build_path=Path(build).resolve()
+            require(not build_path.is_relative_to(root),"native compiler temporary directory must be outside the project")
+            relative_cmd=compiler(build_path,fn,plan,original,timeout)
+            inventory=native_oracle_files(build_path)
+            for relative in inventory:
+                dest=temp/relative
+                dest.parent.mkdir(parents=True,exist_ok=True)
+                shutil.copy2(build_path/relative,dest)
+            require(native_oracle_files(temp)==inventory,"native oracle changed during copy")
+        files={(final/relative).relative_to(root).as_posix():digest for relative,digest in inventory.items()}
         if relative_cmd[0]=="@python":
             cmd=[sys.executable,"-I",native_command_path(root,final/relative_cmd[1])]
         elif relative_cmd[0]=="@dotnet":
             cmd=[str(Path(shutil.which("dotnet")).resolve()),native_command_path(root,final/relative_cmd[1])]
         else:
             cmd=[native_command_path(root,final/relative_cmd[0]),*relative_cmd[1:]]
+        require(any(s.startswith("./") and s[2:] in files for s in cmd),"native oracle driver is not inventoried")
         manifest={"schema_version":1,"unit_id":plan["unit_id"],"source_sha256":plan["source_sha256"],
                   "oracle_cmd":cmd,"files":files}
         if resume:
@@ -1680,16 +1773,26 @@ def prepare_native_oracle(root,plan,fn,original,state,timeout,resume):
             previous.rmdir()
             os.replace(final,previous)
         os.replace(temp,final)
+        installed=True
         atomic_write(manifest_path,(json.dumps(manifest,indent=2)+"\n").encode())
+        validated=validate_native_oracle(root,plan,manifest_path)
+        committed=True
+        return validated
     finally:
         if temp.exists():
             shutil.rmtree(temp)
-        if previous is not None and previous.exists():
-            if not final.exists():
+        if not committed:
+            if installed and final.exists():
+                shutil.rmtree(final)
+            if previous is not None and previous.exists():
                 os.replace(previous,final)
+            if old_manifest is not None:
+                if not manifest_path.is_file() or manifest_path.read_bytes()!=old_manifest:
+                    atomic_write(manifest_path,old_manifest)
             else:
-                shutil.rmtree(previous)
-    return validate_native_oracle(root,plan,manifest_path)
+                manifest_path.unlink(missing_ok=True)
+        elif previous is not None and previous.exists():
+            shutil.rmtree(previous)
 
 
 def native_contract(plan,fn,oracle):
@@ -1873,7 +1976,9 @@ def autoport_capabilities():
                  "negative_zero":"excluded"},"js_module_boundary":"explicit in-project package.json type module for .js",**shared},
             *[{"id":NATIVE_PROFILES[lang],"language":lang,"extensions":[ext for ext,l in NATIVE_EXTENSIONS.items() if l==lang],
              "target":"native","runtime":runtime,"signature":signature,
-             "features":["integer arithmetic","integer comparisons","boolean logic","braced if/else","explicit returns"],
+             "features":["integer + - *","division with proven nonnegative numerator and positive divisor",
+                         "typed scalar local declarations and straight-line rebinding",
+                         "integer comparisons","boolean logic","braced if/else","explicit returns"],
              **shared,"automatic_apply_supported":True,
              "apply_requirements":"Root go.mod and cgo" if lang=="go" else "Host link/load path and explicit verification command",
              "oracle":"compiled isolated original-function snapshot"}

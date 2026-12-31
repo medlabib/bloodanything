@@ -18,7 +18,7 @@ use blood_anything_syntax::parse_surface;
 use blood_anything_toolchain::BloodToolchain;
 use flate2::Compression;
 use flate2::write::GzEncoder;
-use libloading::{Library, Symbol};
+use libloading::Library;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::Write;
@@ -463,15 +463,23 @@ fn native_oracle_fingerprint(root:&Path,unit:&UnitConfig,entry:&LockedUnit)->Res
     guarded(&marker)?;
     guarded(&manifest)?;
     let native_marker=if marker.is_file() {
+        if fs::metadata(&marker).map_err(|e|e.to_string())?.len()>16_384 {return Err("automatic marker exceeds size budget".into());}
         let v:serde_json::Value=serde_json::from_slice(&fs::read(&marker).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
         matches!(v["profile"].as_str(),Some("go-int32-v1"|"c-int32-v1"|"cpp-int32-v1"|"rust-int32-v1"|"csharp-int32-v1"))
     } else {false};
     let port=blood_pkg_dir(root,&unit.slug).join("port.blood");
     guarded(&port)?;
-    let native_header=fs::read_to_string(&port).is_ok_and(|s|["Go","C","C++","Rust","C#"].iter()
-        .any(|label|s.starts_with(&format!("// Deterministically lowered from {label} source;"))));
+    let native_header={
+        use std::io::Read;
+        let mut header=[0u8;128];
+        fs::File::open(&port).and_then(|mut f|f.read(&mut header)).is_ok_and(|n| {
+            ["Go","C","C++","Rust","C#"].iter().any(|label|
+                header[..n].starts_with(format!("// Deterministically lowered from {label} source;").as_bytes()))
+        })
+    };
     if !native_marker && !native_header && !manifest.exists() {return Ok(None);}
     if !native_marker || !manifest.is_file() {return Err("missing automatic native oracle marker or manifest".into());}
+    if fs::metadata(&manifest).map_err(|e|e.to_string())?.len()>1_048_576 {return Err("oracle manifest exceeds size budget".into());}
     let v:serde_json::Value=serde_json::from_slice(&fs::read(&manifest).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
     if v["schema_version"].as_u64()!=Some(1) || v["unit_id"].as_str()!=Some(unit.unit_id.as_str())
         || v["source_sha256"].as_str()!=Some(entry.source_sha256.as_str())
@@ -479,21 +487,38 @@ fn native_oracle_fingerprint(root:&Path,unit:&UnitConfig,entry:&LockedUnit)->Res
         return Err("automatic native oracle identity mismatch".into());
     }
     let files=v["files"].as_object().ok_or("missing native oracle file inventory")?;
+    let bound_driver=unit.oracle_cmd.as_ref().is_some_and(|cmd|cmd.iter().any(|arg|
+        arg.strip_prefix("./").is_some_and(|name|files.contains_key(name))));
+    if !bound_driver {return Err("native oracle command is not bound to an artifact".into());}
     if files.is_empty() || files.len()>200 {return Err("invalid native oracle file inventory size".into());}
     let base=state.join("oracle");
     let mut source_present=false;
-    for (relative,digest) in files {
-        if !Path::new(relative).components().all(|c|matches!(c,std::path::Component::Normal(_))) {
-            return Err("invalid native oracle artifact path".into());
+    let mut actual_files=0usize;
+    let mut entry_count=0usize;
+    let mut total_bytes=0u64;
+    let mut directories=vec![base.clone()];
+    while let Some(dir)=directories.pop() {
+        guarded(&dir)?;
+        for item in fs::read_dir(&dir).map_err(|e|e.to_string())? {
+            let item=item.map_err(|e|e.to_string())?;
+            entry_count+=1;
+            if entry_count>500 {return Err("native oracle inventory exceeds entry budget".into());}
+            let path=item.path();
+            let meta=fs::symlink_metadata(&path).map_err(|e|e.to_string())?;
+            if meta.file_type().is_symlink() {return Err("unexpected native oracle symlink".into());}
+            if meta.is_dir() {directories.push(path);continue;}
+            actual_files+=1;
+            total_bytes=total_bytes.saturating_add(meta.len());
+            if !meta.is_file() || meta.len()>134_217_728 || total_bytes>536_870_912 {
+                return Err("native oracle artifact exceeds size budget".into());
+            }
+            let relative=path.strip_prefix(root).map_err(|e|e.to_string())?.to_string_lossy().replace('\\',"/");
+            let digest=files.get(&relative).and_then(|v|v.as_str()).ok_or("undeclared native oracle artifact")?;
+            if sha256_file(&path).map_err(|e|e.to_string())?!=digest {return Err(format!("native oracle artifact changed: {relative}"));}
+            source_present|=digest==entry.source_sha256;
         }
-        let path=root.join(relative);
-        guarded(&path)?;
-        if !path.starts_with(&base) || !path.is_file() || fs::metadata(&path).map_err(|e|e.to_string())?.len()>134_217_728
-            || Some(sha256_file(&path).map_err(|e|e.to_string())?.as_str())!=digest.as_str() {
-            return Err(format!("native oracle artifact changed: {relative}"));
-        }
-        source_present|=digest.as_str()==Some(entry.source_sha256.as_str());
     }
+    if actual_files!=files.len() {return Err("native oracle inventory does not match disk".into());}
     if !source_present {return Err("native oracle source snapshot missing".into());}
     Ok(Some(sha256_file(&manifest).map_err(|e|e.to_string())?))
 }
@@ -762,6 +787,18 @@ type ShimCallReplayFn = unsafe extern "C" fn(
 type TrapCodeFn = unsafe extern "C" fn() -> i32;
 type TrapMsgFn = unsafe extern "C" fn() -> *const std::ffi::c_char;
 type ThreadEnterFn = unsafe extern "C" fn() -> i32;
+type ThreadLeaveFn = unsafe extern "C" fn();
+const MAX_ABI_BYTES:usize=64*1024*1024;
+
+fn next_abi_capacity(cap:usize,actual:usize)->Result<usize,String> {
+    let next=actual.saturating_add(64).max(cap.saturating_mul(2)).min(MAX_ABI_BYTES);
+    if actual>MAX_ABI_BYTES || next<=cap {return Err("Blood ABI output exceeds size budget".into());}
+    Ok(next)
+}
+fn checked_abi_payload(out:&[u8],actual:usize)->Result<&str,String> {
+    let bytes=out.get(..actual).ok_or("Blood ABI reported output beyond buffer")?;
+    std::str::from_utf8(bytes).map_err(|_|"Blood ABI returned invalid UTF-8".into())
+}
 
 fn compute_build_cache_key(
     pkg_dir: &Path,
@@ -812,6 +849,9 @@ pub struct NativeBridge {
     call_replay_fn: Option<ShimCallReplayFn>,
     trap_code_fn: TrapCodeFn,
     trap_msg_fn: TrapMsgFn,
+    leave_fn: ThreadLeaveFn,
+    // Registration is OS-thread-local: do not move a live bridge between threads.
+    _thread_bound: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
 impl NativeBridge {
@@ -821,10 +861,10 @@ impl NativeBridge {
         let replay_sym = format!("{prefix}_call_replay");
         unsafe {
             let lib = Library::new(lib_path).map_err(|e| format!("dlopen failed: {e}"))?;
-            let enter: Symbol<ThreadEnterFn> = lib
-                .get(b"blood_thread_enter")
+            let enter: ThreadEnterFn = *lib.get::<ThreadEnterFn>(b"blood_thread_enter")
                 .map_err(|e| format!("missing blood_thread_enter: {e}"))?;
-            enter();
+            let leave_fn: ThreadLeaveFn = *lib.get::<ThreadLeaveFn>(b"blood_thread_leave")
+                .map_err(|e| format!("missing blood_thread_leave: {e}"))?;
             let call_fn: ShimCallFn = *lib
                 .get::<ShimCallFn>(call_sym.as_bytes())
                 .map_err(|e| format!("missing {call_sym}: {e}"))?;
@@ -838,12 +878,16 @@ impl NativeBridge {
             let trap_msg_fn: TrapMsgFn = *lib
                 .get::<TrapMsgFn>(b"blood_last_trap_msg")
                 .map_err(|e| format!("missing blood_last_trap_msg: {e}"))?;
+            let rc=enter();
+            if rc!=0 {return Err(format!("blood thread registration failed: {rc}"));}
             Ok(Self {
                 _lib: lib,
                 call_fn,
                 call_replay_fn,
                 trap_code_fn,
                 trap_msg_fn,
+                leave_fn,
+                _thread_bound:std::marker::PhantomData,
             })
         }
     }
@@ -879,6 +923,10 @@ impl NativeBridge {
             .map_err(|e| e.to_string())?;
             let args_bytes = args_json.as_bytes();
 
+            if args_bytes.len()>MAX_ABI_BYTES/2 || fn_bytes.len()>MAX_ABI_BYTES
+                || effect_seed.is_some_and(|s|s.len()>MAX_ABI_BYTES) {
+                return Err("Blood ABI input exceeds size budget".into());
+            }
             let mut cap = (args_bytes.len() * 2).max(256);
             let mut out = vec![0u8; cap];
             for _ in 0..5 {
@@ -924,11 +972,11 @@ impl NativeBridge {
                     });
                 }
                 if rc == 2 {
-                    cap = (actual as usize + 64).max(cap * 2);
+                    cap=next_abi_capacity(cap,actual as usize)?;
                     out.resize(cap, 0u8);
                     continue;
                 }
-                let payload = String::from_utf8_lossy(&out[..actual as usize]).to_string();
+                let payload=checked_abi_payload(&out,actual as usize)?.to_string();
                 if rc == 0 {
                     let val: serde_json::Value = serde_json::from_str(&payload).map_err(|e| {
                         format!("invalid JSON returned by Blood port `{payload}`: {e}")
@@ -957,6 +1005,10 @@ impl NativeBridge {
             Err("resize loop exhausted".to_string())
         }
     }
+}
+
+impl Drop for NativeBridge {
+    fn drop(&mut self) { unsafe { (self.leave_fn)(); } }
 }
 
 pub fn invoke_native_single(
@@ -1050,6 +1102,12 @@ const ex = instance.exports;
 if (typeof ex.__wasm_call_ctors === "function") ex.__wasm_call_ctors();
 const enc = new TextEncoder();
 const dec = new TextDecoder("utf-8", { fatal: true });
+function allocChecked(size, align) {
+  if (size > 64 * 1024 * 1024) throw new Error("Wasm allocation exceeds size budget");
+  const ptr = ex.blood_alloc(size, align) >>> 0;
+  if (!ptr || ptr + size > ex.memory.buffer.byteLength) throw new Error("Wasm allocation failed");
+  return ptr;
+}
 const hasReplay = typeof ex[prefix + "_call_replay"] === "function";
 
 function fromCanon(v) {
@@ -1066,28 +1124,36 @@ for (const c of cases) {
   const fnBytes = enc.encode(c.fn_name);
   const argsBytes = enc.encode(JSON.stringify(c.args_before.map(fromCanon)));
   const effBytes = enc.encode(JSON.stringify(c.effect_seed));
-  const fnPtr = ex.blood_alloc(Math.max(1, fnBytes.length), 16) >>> 0;
-  const argsPtr = ex.blood_alloc(Math.max(1, argsBytes.length), 16) >>> 0;
-  const effPtr = ex.blood_alloc(Math.max(1, effBytes.length), 16) >>> 0;
+  if (argsBytes.length > 32 * 1024 * 1024 || fnBytes.length > 64 * 1024 * 1024 || effBytes.length > 64 * 1024 * 1024)
+    throw new Error("Wasm input exceeds size budget");
+  const fnPtr = allocChecked(Math.max(1, fnBytes.length), 16);
+  const argsPtr = allocChecked(Math.max(1, argsBytes.length), 16);
+  const effPtr = allocChecked(Math.max(1, effBytes.length), 16);
   let outCap = Math.max(256, argsBytes.length * 2);
-  let outPtr = ex.blood_alloc(outCap, 16) >>> 0;
-  const lenPtr = ex.blood_alloc(4, 4) >>> 0;
+  let outPtr = allocChecked(outCap, 16);
+  const lenPtr = allocChecked(4, 4);
   try {
     new Uint8Array(ex.memory.buffer).set(fnBytes, fnPtr);
     new Uint8Array(ex.memory.buffer).set(argsBytes, argsPtr);
     new Uint8Array(ex.memory.buffer).set(effBytes, effPtr);
     let outcome = null;
     for (let i = 0; i < 5; i++) {
+      new DataView(ex.memory.buffer).setUint32(lenPtr, 0, true);
       const rc = hasReplay
         ? ex[prefix + "_call_replay"](fnPtr, fnBytes.length, argsPtr, argsBytes.length, effPtr, effBytes.length, outPtr, outCap, lenPtr)
         : ex[prefix + "_call"](fnPtr, fnBytes.length, argsPtr, argsBytes.length, outPtr, outCap, lenPtr);
       const actualLen = new DataView(ex.memory.buffer).getUint32(lenPtr, true);
       if (rc === 2) {
+        const cap = Math.min(64 * 1024 * 1024, Math.max(outCap * 2, actualLen + 64));
+        if (actualLen > 64 * 1024 * 1024 || cap <= outCap) throw new Error("Wasm output exceeds size budget");
+        const ptr = allocChecked(cap, 16);
+        if (!ptr || ptr + cap > ex.memory.buffer.byteLength) throw new Error("Wasm output allocation failed");
         ex.blood_free(outPtr, outCap);
-        outCap = Math.max(outCap * 2, actualLen + 64);
-        outPtr = ex.blood_alloc(outCap, 16) >>> 0;
+        outCap = cap;
+        outPtr = ptr;
         continue;
       }
+      if (actualLen > outCap || outPtr + actualLen > ex.memory.buffer.byteLength) throw new Error("Wasm output exceeds buffer");
       const txt = dec.decode(new Uint8Array(ex.memory.buffer).subarray(outPtr, outPtr + actualLen));
       if (rc === 0) outcome = { status: "return", json: JSON.parse(txt) };
       else if (rc === 1) outcome = { status: "throw", json: JSON.parse(txt) };
@@ -1446,5 +1512,21 @@ pub fn dispatch(fn_name: str, args_json: str) -> str {
             &sample_cases(),
         );
         assert!(fails.iter().any(|f| f.code == "E_STUB_DETECTED"));
+    }
+}
+
+
+#[cfg(test)]
+mod abi_safety_tests {
+    use super::*;
+    #[test]
+    fn native_output_bounds_are_fail_closed() {
+        assert_eq!(checked_abi_payload(b"123",3).unwrap(),"123");
+        assert!(checked_abi_payload(b"123",4).is_err());
+        assert!(checked_abi_payload(&[0xff],1).is_err());
+        assert_eq!(next_abi_capacity(256,512).unwrap(),576);
+        assert_eq!(next_abi_capacity(MAX_ABI_BYTES/2,MAX_ABI_BYTES).unwrap(),MAX_ABI_BYTES);
+        assert!(next_abi_capacity(MAX_ABI_BYTES,MAX_ABI_BYTES).is_err());
+        assert!(next_abi_capacity(256,usize::MAX).is_err());
     }
 }

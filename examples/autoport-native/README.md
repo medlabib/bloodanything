@@ -1,7 +1,7 @@
 # Five native-language automatic ports
 
 The original, dependency-free scalar examples cover Go, C, C++, Rust and C#,
-each with an arithmetic function and Boolean predicate. They are meant as
+each with an arithmetic function and Boolean predicate, including typed locals, safe integer division and straight-line rebinding. They are meant as
 small, reproducible oracles for the restricted integer profiles, not as
 benchmarks or full-language translation examples.
 

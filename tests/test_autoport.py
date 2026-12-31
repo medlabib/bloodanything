@@ -699,6 +699,7 @@ class NativeFrontendTests(unittest.TestCase):
             self.assertEqual(plan["source_sha256"],autoport.sha(data))
             contract=autoport.native_contract(plan,fn,{"oracle_cmd":["oracle"]})
             self.assertEqual(contract["functions"][0]["return_blood_type"],plan["return_type"])
+            self.assertIn("let ba_local_",plan["generated_port"])
 
     def test_go_requires_root_module_and_grouped_imports_are_unique(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -774,6 +775,10 @@ int main(void) {
             "unsafe.rs":"pub fn f(x: i64) -> i64 { return x * x * x; }",
             "call.cs":"public static class Core { public static long F(long x) { return Math.Abs(x); } }",
             "bad.go":"package core\nfunc F(x int64) int64 { for x > 0 { return x }; return 0 }",
+            "convert.c":"int64_t f(int64_t x) { bool v = x; return x; }",
+            "immutable.rs":"pub fn f(x: i64) -> i64 { let v: i64 = x; v += 1; return v; }",
+            "division.cpp":"int64_t f(int64_t x) { return x / 2; }",
+            "branch.cs":"public static class Core { public static long F(long x) { long v = x; if (x < 0) { v = 0; } return v; } }",
         }
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp).resolve()
@@ -800,6 +805,15 @@ int main(void) {
                     proc=subprocess.run(manifest["oracle_cmd"],cwd=root,input=inputs,text=True,capture_output=True,check=True)
                     self.assertEqual([json.loads(l)["v"] for l in proc.stdout.splitlines()],values)
                     path=state/"autoport-oracle.json"
+                    self.assertEqual(autoport.validate_native_oracle(root,plan,path),manifest)
+                    extra=state/"oracle/undeclared.txt"
+                    extra.write_text("untracked")
+                    with self.assertRaises(autoport.Refusal):
+                        autoport.validate_native_oracle(root,plan,path)
+                    extra.unlink()
+                    with patch.object(autoport,"atomic_write",side_effect=OSError("simulated manifest write failure")):
+                        with self.assertRaises(OSError):
+                            autoport.prepare_native_oracle(root,plan,fn,data,state,90,True)
                     self.assertEqual(autoport.validate_native_oracle(root,plan,path),manifest)
                     with (state/"oracle/driver.py").open("a") as out:
                         out.write("# changed\n")

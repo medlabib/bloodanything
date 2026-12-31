@@ -281,6 +281,11 @@ Python-to-Blood path, including cut-over, application checks and rollback.
 
 These closed frontends accept one to six signed 64-bit arguments, all-path returns,
 explicit braced branches, integer arithmetic, and Boolean comparisons/logic.
+Typed scalar locals and straight-line rebinding are supported (Go `var`,
+Rust `let`/`let mut`, C/C++ signed 64-bit or Boolean declarations, C#
+`long`/`bool`). Division is accepted only for proven nonnegative numerators
+and strictly positive divisors. Branch writes to outer bindings, implicit
+Boolean conversions and unproven signed division remain refused.
 The input domain is signed i32 with a one-integer fuzz halo. All intermediate
 arithmetic must fit the modeled signed width; unsupported literals, imports,
 complex types, preprocessing (except standard integer/Boolean headers),
@@ -297,7 +302,7 @@ Verification compiles an exact isolated source-file snapshot, generates a
 JSONL protocol driver, and registers an external oracle. The recorder and
 fuzzer call the original compiled function. The Blood gate and audit bind
 the generated native artifact and the source snapshot, driver and compiled
-oracle inventory to the receipt. Modified oracle files invalidate the audit.
+oracle inventory to the receipt. Modified, missing or undeclared oracle files invalidate the audit. Native oracle builds occur in a disposable directory outside the project tree, then copy a bounded inventory into migration state.
 Compiler and runtime processes are trusted, not sandboxed. The Go and .NET
 oracle builds disable dependency downloads; only standard libraries are used.
 
@@ -340,3 +345,5 @@ example also exercises legacy and out-of-domain fallback. The transaction
 restores unchanged original bytes upon test or evidence failure, and refuses
 to overwrite intervening source edits. No generic lift is allowed on these
 bounded profiles. This is not arbitrary language or build-system translation.
+
+The gate, generated adapters and differential oracles reject oversized or out-of-buffer ABI responses; rerun bridge and gate for existing ports to regenerate hardened wrappers. Native libraries and compilers are trusted code, not a sandbox.

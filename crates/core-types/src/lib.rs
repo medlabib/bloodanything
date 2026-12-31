@@ -88,11 +88,17 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
 }
 
 pub fn sha256_file(path: &Path) -> Result<String, CoreError> {
-    let bytes = fs::read(path).map_err(|source| CoreError::Io {
-        path: path.display().to_string(),
-        source,
-    })?;
-    Ok(sha256_bytes(&bytes))
+    use std::io::Read;
+    let err=|source|CoreError::Io{path:path.display().to_string(),source};
+    let mut file=fs::File::open(path).map_err(err)?;
+    let mut hash=Sha256::new();
+    let mut buffer=[0u8;64*1024];
+    loop {
+        let n=file.read(&mut buffer).map_err(err)?;
+        if n==0 {break;}
+        hash.update(&buffer[..n]);
+    }
+    Ok(hex::encode(hash.finalize()))
 }
 
 pub fn blake3_hex(bytes: &[u8]) -> String {
