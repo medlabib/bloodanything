@@ -43,6 +43,9 @@ verify and fuzz eligible pure integer functions, with opt-in guarded cut-over.
 It does not translate unsupported constructs or claim arbitrary Python coverage.
 
 ```sh
+blood-anything auto-port-project .
+blood-anything auto-port-project . --verify --limit 10
+# Or target one function:
 blood-anything auto-port . math_core.py weighted_score
 blood-anything auto-port . math_core.py weighted_score --verify
 blood-anything auto-port . math_core.py weighted_score --apply --resume -- python3 check.py
@@ -227,7 +230,7 @@ Run the stateless MCP `2026-07-28` server over stdio or HTTP:
 ./target/release/blood-anything mcp --http 127.0.0.1:8787
 ```
 
-It exposes `auto_port`, `doctor`, `analyze`, `plan`, `register`, `register_adapter`, `record`, `bridge`, `audit`, `gate`, `fuzz`, `bench`, `lift`, `rollback`, and `cockpit`, plus `io.modelcontextprotocol/tasks`, `ui://blood-anything/cockpit`, and `io.modelcontextprotocol/skills` with live `blood guide` cards and SHA-256 manifests. See [`docs/mcp-and-skills.md`](docs/mcp-and-skills.md).
+It exposes `auto_port_project`, `auto_port`, `doctor`, `analyze`, `plan`, `register`, `register_adapter`, `record`, `bridge`, `audit`, `gate`, `fuzz`, `bench`, `lift`, `rollback`, and `cockpit`, plus `io.modelcontextprotocol/tasks`, `ui://blood-anything/cockpit`, and `io.modelcontextprotocol/skills` with live `blood guide` cards and SHA-256 manifests. See [`docs/mcp-and-skills.md`](docs/mcp-and-skills.md).
 
 ## Documentation
 

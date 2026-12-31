@@ -109,7 +109,7 @@ def test_stdio_discover_skills_and_cockpit_with_live_blood_guide():
     # 5. JSON Schema 2020-12 & explicit project_root
     tools = resps[4]["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert {"auto_port", "doctor", "analyze", "plan", "register", "register_adapter", "record", "bridge", "audit", "gate", "fuzz", "bench", "lift", "rollback", "cockpit"} == names
+    assert {"auto_port_project", "auto_port", "doctor", "analyze", "plan", "register", "register_adapter", "record", "bridge", "audit", "gate", "fuzz", "bench", "lift", "rollback", "cockpit"} == names
     for t in tools:
         assert "project_root" in t["inputSchema"]["required"]
 
@@ -395,4 +395,13 @@ def test_offline_autoport_mcp_preview(tmp_path):
         "params":{"name":"auto_port","arguments":{"project_root":str(tmp_path),"source_file":source.name,"symbol":"score"}}}])[0]["result"]
     assert res["structuredContent"]["status"] == "preview"
     assert "ba_core" in res["structuredContent"]["generated_port"]
+    assert list(tmp_path.iterdir()) == [source]
+
+def test_offline_autoport_project_preview(tmp_path):
+    source = tmp_path / "math.py"
+    source.write_text("def score(a: int, b: int) -> int:\n    return a * b\n\ndef unsupported(a):\n    return str(a)\n")
+    result = _stdio_exchange([{"jsonrpc":"2.0","id":1,"method":"tools/call",
+        "params":{"name":"auto_port_project","arguments":{"project_root":str(tmp_path)}}}])[0]["result"]["structuredContent"]
+    assert result["status"] == "preview"
+    assert result["counts"] == {"eligible":1,"refused":1,"existing_state":0}
     assert list(tmp_path.iterdir()) == [source]

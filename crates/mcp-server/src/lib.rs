@@ -511,6 +511,26 @@ impl McpServerState {
         let root = PathBuf::from(project_root);
 
         match name {
+            "auto_port_project" => {
+                let mut cmd = vec!["--project".into(), project_root.to_owned()];
+                if args.get("verify").and_then(Value::as_bool).unwrap_or(false) {
+                    cmd.push("--verify".into());
+                }
+                if let Some(n) = args.get("limit").and_then(Value::as_u64) {
+                    cmd.extend(["--limit".into(), n.to_string()]);
+                }
+                if let Some(n) = args.get("iterations").and_then(Value::as_u64) {
+                    cmd.extend(["--iterations".into(), n.to_string()]);
+                }
+                let output = autoport_command(&cmd)?;
+                let report: Value = serde_json::from_slice(&output.stdout)
+                    .map_err(|_| format!("auto-port-project returned invalid JSON: {}", String::from_utf8_lossy(&output.stderr)))?;
+                let summary = report.get("reason").and_then(Value::as_str)
+                    .or_else(|| report.get("status").and_then(Value::as_str)).unwrap_or("unknown");
+                Ok((json!({"resultType":"complete","isError":!output.status.success(),
+                    "content":[{"type":"text","text":format!("Project auto-port: {summary}")}],
+                    "structuredContent":report}), None))
+            }
             "auto_port" => {
                 let source = req_str(args, "source_file")?;
                 let symbol = req_str(args, "symbol")?;
@@ -979,6 +999,10 @@ fn tool_definitions() -> Vec<Value> {
     unit_props["unit_slug"] = json!({ "type": "string", "description": "Migrated unit slug." });
 
     vec![
+        json!({"name":"auto_port_project","description":"Scan a bounded project for supported Python automatic ports without importing code. Explicit verify stages eligible new units sequentially, never cuts over callers, and reports partial failures.",
+            "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"verify":{"type":"boolean","default":false},
+                "limit":{"type":"integer","minimum":1,"maximum":100},"iterations":{"type":"integer","minimum":1,"maximum":100000}},
+                "required":["project_root"]}}),
         json!({"name":"auto_port","description":"Automatically translate an eligible pure Python int function into Blood. Preview is read-only. Verify records real legacy behavior, gates and fuzzes; apply requires a trusted verify_cmd and keeps legacy fallback outside the signed-i32 profile. Unsupported code is refused.",
             "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"source_file":{"type":"string"},"symbol":{"type":"string"},
                 "mode":{"type":"string","enum":["preview","verify","apply"],"default":"preview"},"resume":{"type":"boolean"},
@@ -1386,6 +1410,6 @@ mod tests {
             .handle_rpc(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .await
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 15);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 16);
     }
 }

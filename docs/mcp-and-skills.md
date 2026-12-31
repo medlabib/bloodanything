@@ -26,6 +26,7 @@ Advertised in `server/discover`:
 
 | Tool | Required args | Optional args | Async task | UI resource |
 | --- | --- | --- | --- | --- |
+| `auto_port_project` | `project_root` | `verify`, `limit`, `iterations` | No | None |
 | `auto_port` | `project_root`, `source_file`, `symbol` | `mode`, `resume`, `iterations`, `verify_cmd` | No | None |
 | `doctor` | `project_root` | `compile_probes` | No | None |
 | `analyze` | `project_root` | `lang` | No | `ui://blood-anything/cockpit` |

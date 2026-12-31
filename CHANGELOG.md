@@ -5,6 +5,7 @@
 - Add an AST-based pure Python integer autotranslator with overflow range analysis,
   read-only preview, deterministic corpus generation, real gate/fuzz/audit
   orchestration and explicit guarded cut-over with rollback.
+- Add project-wide read-only eligibility scanning and bounded sequential staged verification with partial-failure reports.
 - Bundle the frontend in CLI and MCP; refuse unsupported code and stale evidence.
 - Add offline regression tests and pinned Blood compiler end-to-end CI.
 - Preserve exact checked-out bytes for locked fixtures on Windows and correct

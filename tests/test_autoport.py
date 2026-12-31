@@ -180,6 +180,41 @@ class AutoPortTests(unittest.TestCase):
         self.assertEqual(calls[-1], "fuzz")
         self.assertEqual(self.file.read_bytes(), original)
 
+    def test_project_scan_classifies_and_ignores_generated_directories(self):
+        (self.root / "other.py").write_text("def supported(v: int) -> int:\n    return v + 1\n")
+        (self.root / "tests").mkdir()
+        (self.root / "tests" / "fixture.py").write_text(SOURCE)
+        result = autoport.project_candidates(self.root)
+        eligible = {c["symbol"] for c in result["candidates"] if c["status"] == "eligible"}
+        refused = {c["symbol"] for c in result["candidates"] if c["status"] == "refused"}
+        self.assertEqual(eligible, {"weighted", "supported"})
+        self.assertIn("sibling", refused)
+        self.assertEqual(result["files_scanned"], 2)
+        self.assertFalse((self.root / ".blood-anything").exists())
+
+    def test_project_staging_reports_failure_and_proceeds_to_next_unit(self):
+        second = self.root / "z.py"
+        second.write_text("def supported(v: int) -> int:\n    return v + 1\n")
+        report = autoport.project_candidates(self.root)
+        attempts = []
+        def stage(binary, root, plan, fn, original, **kwargs):
+            attempts.append(plan["symbol"])
+            if plan["symbol"] == "weighted": raise autoport.Refusal("compiler error")
+            return {"status":"verified","gate":{"cases_matched":50},
+                    "fuzz":{"iterations":100},"audit":{"receipt_current":True}}
+        with patch.object(autoport, "execute", stage):
+            results = autoport.project_stage("fake", self.root, report, 2, 100, 10)
+        self.assertEqual(attempts, ["weighted", "supported"])
+        self.assertEqual([r["status"] for r in results], ["failed","verified"])
+        self.assertEqual(self.file.read_text(), SOURCE)
+
+    def test_project_scan_truncation_and_existing_manual_state(self):
+        plan, _, _ = self.plan()
+        (self.root / "blood" / plan["unit_slug"]).mkdir(parents=True)
+        report = autoport.project_candidates(self.root)
+        self.assertIn("existing_state", [c["status"] for c in report["candidates"]])
+        self.assertTrue(autoport.project_candidates(self.root, unit_limit=1)["truncated"])
+
     def test_stale_receipt_stops_before_apply(self):
         plan, fn, original = self.plan()
         calls, run = self.simulated_pipeline(plan, stale=True)

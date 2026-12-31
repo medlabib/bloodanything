@@ -26,6 +26,25 @@ The same frontend is bundled in CLI and MCP; source checkouts may also invoke
 `python3 scripts/autoport.py . math_core.py weighted_score --bin /path/to/blood-anything`.
 Set `BLOOD_ANYTHING_PYTHON` to choose the frontend interpreter.
 
+## Project-wide discovery and verification
+
+```sh
+blood-anything auto-port-project .
+blood-anything auto-port-project . --verify --limit 10
+```
+
+The project scan is read-only by default. It walks Python source files (excluding
+build, generated, test and hidden directories), classifies top-level functions
+as eligible, refused with a reason, or existing migration state, and returns
+aggregate counts and bounded candidate rows. Scanning is capped at 500 files
+and 1,000 functions and reports when that cap is reached. Batch verification is
+explicit, sequential, limited to 1–100 new eligible units, skips existing
+migration state, and reports each result and any partial failure. It never
+edits legacy callers; apply a single staged port with `auto-port --apply --resume`
+to avoid ambiguous multi-unit rollback and source hashes. MCP exposes the
+same scan/batch through `auto_port_project` (`project_root`, `verify`, `limit`,
+`iterations`).
+
 ## Supported profile: python-int32-v1
 
 - A unique public, synchronous top-level Python definition, with one to six

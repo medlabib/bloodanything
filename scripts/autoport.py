@@ -503,8 +503,150 @@ def execute(binary, root, plan, fn, original, *, apply=False, verify_cmd=(), ite
     return result
 
 
+
+# Deliberately bounded read-only project scan. Project staging is sequential:
+# the existing lockfile is shared across units, and failures remain visible.
+SKIP_DIRS = {".git", ".blood-anything", "blood", "target", "build", "dist",
+             "__pycache__", ".venv", "venv", "node_modules", ".pytest_cache", "tests", "test"}
+
+
+def project_candidates(root, file_limit=500, unit_limit=1000):
+    scanned = 0
+    considered = 0
+    candidates = []
+    truncated = False
+    for directory, dirs, names in os.walk(root, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
+                         and not (Path(directory) / d).is_symlink())
+        for name in sorted(names):
+            if not name.endswith(".py") or name.startswith("test_") or name.endswith("_test.py"):
+                continue
+            if scanned >= file_limit or considered >= unit_limit:
+                truncated = True
+                break
+            source = Path(directory) / name
+            if source.is_symlink():
+                continue
+            relative = source.relative_to(root).as_posix()
+            scanned += 1
+            try:
+                if source.stat().st_size > MAX_SOURCE:
+                    raise Refusal("source exceeds static inspection budget")
+                tree = ast.parse(source.read_text(encoding="utf-8"))
+            except (OSError, SyntaxError, UnicodeError, Refusal, RecursionError) as exc:
+                candidates.append({"source_file": relative, "symbol": None,
+                                   "status": "refused", "reason": str(exc)})
+                continue
+            for fn in tree.body:
+                if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                if considered >= unit_limit:
+                    truncated = True
+                    break
+                considered += 1
+                item = {"source_file": relative, "symbol": fn.name}
+                try:
+                    plan, _, _ = inspect(root, relative, fn.name)
+                    slug = plan["unit_slug"]
+                    state = safe_path(root, f".blood-anything/units/{slug}")
+                    pkg = safe_path(root, f"blood/{slug}")
+                    item.update({k: plan[k] for k in ("unit_id","unit_slug","domain","profile","source_sha256")})
+                    if state.exists() or pkg.exists():
+                        item.update(status="existing_state", reason="review or resume explicitly with single-unit auto-port")
+                    else:
+                        item["status"] = "eligible"
+                except (Refusal, OSError, SyntaxError, UnicodeError, RecursionError) as exc:
+                    item.update(status="refused", reason=str(exc))
+                candidates.append(item)
+            if truncated:
+                break
+        if truncated:
+            break
+    return {"profile": PROFILE, "files_scanned": scanned, "functions_considered": considered,
+            "truncated": truncated, "file_limit": file_limit, "unit_limit": unit_limit,
+            "candidates": candidates}
+
+
+def project_stage(binary, root, report, limit, iterations, timeout):
+    results = []
+    selected = [c for c in report["candidates"] if c["status"] == "eligible"][:limit]
+    for item in selected:
+        try:
+            plan, fn, original = inspect(root, item["source_file"], item["symbol"])
+            require(plan["source_sha256"] == item["source_sha256"], "source changed after project scan")
+            result = execute(binary, root, plan, fn, original, iterations=iterations, timeout=timeout)
+            # Only meaningful bounded evidence summaries here; full evidence is on disk.
+            results.append({**item, "status": result["status"],
+                            "gate_cases": result["gate"]["cases_matched"],
+                            "fuzz_iterations": result["fuzz"]["iterations"],
+                            "receipt_current": result["audit"]["receipt_current"]})
+        except (Refusal, OSError, SyntaxError, ValueError, KeyError, subprocess.SubprocessError, RecursionError) as exc:
+            results.append({**item, "status":"failed", "reason":str(exc)})
+    return results
+
+
+def with_project_lock(root, action):
+    lock = safe_path(root, ".blood-anything/autoport.lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        raise Refusal("another autoport is active; inspect an abandoned lock before removing it")
+    try:
+        with os.fdopen(fd, "w") as stream:
+            stream.write(str(os.getpid()))
+        return action()
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def project_main(argv):
+    p = argparse.ArgumentParser(description="Discover and stage supported automatic Python ports across a project")
+    p.add_argument("--project", action="store_true", required=True)
+    p.add_argument("project_root", type=Path)
+    p.add_argument("--bin", default="blood-anything")
+    p.add_argument("--verify", action="store_true")
+    p.add_argument("--limit", type=int, default=10, help="maximum new supported units to verify (1–100)")
+    p.add_argument("--iterations", type=int, default=100)
+    p.add_argument("--timeout", type=int, default=300)
+    args = p.parse_args(argv)
+    try:
+        require(1 <= args.limit <= 100, "limit must be 1–100")
+        require(1 <= args.iterations <= 100_000 and args.timeout > 0, "invalid verification budget")
+        root = args.project_root.resolve(strict=True)
+        require(root.is_dir(), "project root is not a directory")
+        report = project_candidates(root)
+        counts = {s:sum(c["status"] == s for c in report["candidates"])
+                  for s in ("eligible", "refused", "existing_state")}
+        report.update(status="preview", counts=counts, source_modified=False)
+        if args.verify:
+            binary = shutil.which(args.bin) or (str(Path(args.bin).resolve()) if Path(args.bin).is_file() else None)
+            require(binary, "blood-anything CLI not found")
+            results = with_project_lock(root, lambda: project_stage(Path(binary).resolve(), root, report,
+                                         args.limit, args.iterations, args.timeout))
+            failures = sum(r["status"] == "failed" for r in results)
+            report.update(status="partial" if failures else ("verified" if results else "nothing_to_verify"),
+                          attempted=len(results), verified=len(results)-failures, failed=failures,
+                          results=results, eligible_remaining=max(0,counts["eligible"]-len(results)))
+        # Keep agent responses bounded while retaining aggregate counts and all
+        # attempted results. Eligible candidates first make the preview actionable.
+        candidates = report["candidates"]
+        candidates.sort(key=lambda c: c["status"] != "eligible")
+        report["candidates"] = candidates[:max(50, args.limit)]
+        report["candidate_rows_omitted"] = len(candidates) - len(report["candidates"])
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return int(report["status"] == "partial")
+    except (Refusal, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        print(json.dumps({"status":"refused","reason":str(exc)}, ensure_ascii=False))
+        return 1
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    # Only a dedicated option preceding the root selects project mode; a
+    # verification subprocess argument named --project must not switch modes.
+    if "--project" in argv[:argv.index("--") if "--" in argv else len(argv)]:
+        return project_main(argv)
     verify_cmd = []
     if "--" in argv:
         i = argv.index("--")
@@ -533,19 +675,9 @@ def main(argv=None):
         else:
             binary = shutil.which(args.bin) or (str(Path(args.bin).resolve()) if Path(args.bin).is_file() else None)
             require(binary, "blood-anything CLI not found")
-            lock = safe_path(root, ".blood-anything/autoport.lock")
-            lock.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            except FileExistsError:
-                raise Refusal("another autoport is active; inspect an abandoned lock before removing it")
-            try:
-                with os.fdopen(fd, "w") as stream:
-                    stream.write(str(os.getpid()))
-                result = execute(Path(binary).resolve(), root, plan, fn, original, apply=args.apply,
-                                 verify_cmd=verify_cmd, iterations=args.iterations, timeout=args.timeout, resume=args.resume)
-            finally:
-                lock.unlink(missing_ok=True)
+            result = with_project_lock(root, lambda: execute(Path(binary).resolve(), root, plan, fn, original,
+                                       apply=args.apply, verify_cmd=verify_cmd, iterations=args.iterations,
+                                       timeout=args.timeout, resume=args.resume))
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except (Refusal, OSError, SyntaxError, ValueError, KeyError, subprocess.SubprocessError, RecursionError) as exc:

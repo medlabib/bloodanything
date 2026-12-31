@@ -67,6 +67,8 @@ jobs:
         if: matrix.example == 'py-json-normalizer'
         run: |
           cp -a examples/autoport-int "$RUNNER_TEMP/autoport"
-          target/release/blood-anything auto-port "$RUNNER_TEMP/autoport" math_core.py weighted_score --apply --iterations 100 -- python3 check.py
+          target/release/blood-anything auto-port-project "$RUNNER_TEMP/autoport" --verify --limit 1
+          cmp "$RUNNER_TEMP/autoport/math_core.py" examples/autoport-int/math_core.py
+          target/release/blood-anything auto-port "$RUNNER_TEMP/autoport" math_core.py weighted_score --apply --resume --iterations 100 -- python3 check.py
           target/release/blood-anything rollback "$RUNNER_TEMP/autoport" math_core_py_weighted_score
           cmp "$RUNNER_TEMP/autoport/math_core.py" examples/autoport-int/math_core.py

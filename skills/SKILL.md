@@ -29,4 +29,4 @@ Always follow this strict loop — never skip a gate:
 
 ## Deterministic autoport
 
-For a pure annotated Python integer function, first try `auto-port <repo> <source.py> <symbol>` (MCP `auto_port`, preview mode). If supported, explicitly verify, then apply with a trusted verification command. Refusals require manual migration; never broaden the input domain, suppress a gate or overwrite a handwritten port. See docs/automatic-porting.md.
+Start with `auto-port-project <repo>` (MCP `auto_port_project`) to discover eligible candidates; explicitly verify a bounded batch if desired. For a pure annotated Python integer function, first try `auto-port <repo> <source.py> <symbol>` (MCP `auto_port`, preview mode). If supported, explicitly verify, then apply with a trusted verification command. Refusals require manual migration; never broaden the input domain, suppress a gate or overwrite a handwritten port. See docs/automatic-porting.md.

@@ -68,6 +68,18 @@ impl From<TargetArg> for BridgeTarget {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Scan all Python functions and optionally stage a bounded batch of verified ports
+    AutoPortProject {
+        project_root: PathBuf,
+        #[arg(long)]
+        verify: bool,
+        #[arg(long, default_value_t=10)]
+        limit: usize,
+        #[arg(long, default_value_t=100)]
+        iterations: usize,
+        #[arg(long, default_value_t=300)]
+        timeout: u64,
+    },
     /// Deterministically port a supported Python int function; defaults to read-only preview
     AutoPort {
         project_root: PathBuf,
@@ -215,6 +227,16 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.cmd {
+        Commands::AutoPortProject { project_root, verify, limit, iterations, timeout } => {
+            let mut args = vec!["--project".into(), project_root.to_string_lossy().into_owned(),
+                "--limit".into(), limit.to_string(), "--iterations".into(), iterations.to_string(),
+                "--timeout".into(), timeout.to_string()];
+            if verify { args.push("--verify".into()); }
+            let output = autoport_command(&args).map_err(anyhow::Error::msg)?;
+            print!("{}", String::from_utf8_lossy(&output.stdout));
+            eprint!("{}", String::from_utf8_lossy(&output.stderr));
+            if !output.status.success() { std::process::exit(output.status.code().unwrap_or(1)); }
+        }
         Commands::AutoPort { project_root, source_file, symbol, verify, apply, resume, iterations, timeout, verify_cmd } => {
             let mut args = vec![project_root.to_string_lossy().into_owned(), source_file, symbol,
                 "--iterations".into(), iterations.to_string(), "--timeout".into(), timeout.to_string()];

@@ -2,6 +2,15 @@
 
 Every subcommand runs through `blood-anything` (`./target/release/blood-anything`). Add `--json` for machine-readable output.
 
+## `auto-port-project`
+
+Read-only discovery of automatically eligible Python functions, or bounded
+sequential stage-and-verify without modifying legacy callers.
+
+```sh
+blood-anything auto-port-project <PROJECT_ROOT> [--verify] [--limit 10] [--iterations 100] [--timeout 300]
+```
+
 ## `auto-port`
 
 Conservative deterministic automatic migration for typed, pure Python integer
