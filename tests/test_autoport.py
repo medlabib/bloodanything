@@ -383,5 +383,67 @@ assert.equal(score(2, 3), 5);''')
         self.assertEqual(backup["original"].encode(), original)
 
 
+class JavaScriptAutoPortTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.file = self.root / "core.mjs"
+
+    def plan(self, body):
+        self.file.write_text(f"export function score(x, y) {{\n{body}\n}}\n")
+        return autoport.inspect(self.root, self.file.name, "score")
+
+    def test_infers_consistent_result_without_running_module(self):
+        plan, _, _ = self.plan("const v = x + y * 3; return v;")
+        self.assertEqual((plan["profile"], plan["return_type"], plan["target"]), ("javascript-int32-v1", "i64", "wasm"))
+        self.assertIn("from JavaScript source;", plan["generated_port"])
+        self.assertEqual(self.plan("return x >= 0 && x < y;")[0]["return_type"], "bool")
+        self.assertEqual(self.plan("if (x < 0) { return false; } return x <= y;")[0]["return_type"], "bool")
+
+    def test_refuses_mixed_result_types_coercion_and_effects(self):
+        for body in ["if (x < 0) { return false; } return x;", "return x == y;",
+                     "return x || y;", "return x * y;", "return -x;",
+                     "return x + 'a';", "return x.toString();", "return x ?? y;",
+                     "return Math.abs(x);", "return x; } globalThis.result = 1;"]:
+            with self.subTest(body=body), self.assertRaises(autoport.Refusal):
+                self.plan(body)
+
+    def test_js_explicit_esm_boundary_and_mixed_discovery(self):
+        self.file = self.root / "core.js"
+        with self.assertRaises(autoport.Refusal):
+            self.plan("return x + y;")
+        (self.root / "package.json").write_text('{"type":"commonjs"}')
+        with self.assertRaises(autoport.Refusal):
+            self.plan("return x + y;")
+        (self.root / "package.json").write_text('{"type":"module"}')
+        self.assertTrue(self.plan("return x + y;")[0]["supported"])
+        (self.root / "a.mts").write_text("export function add(x: number): number { return x + 1; }")
+        (self.root / "a.py").write_text("def add(x: int) -> int:\n    return x + 1\n")
+        report = autoport.project_candidates(self.root)
+        self.assertEqual({x["profile"] for x in report["candidates"]}, {autoport.PROFILE, autoport.TS_PROFILE, autoport.JS_PROFILE})
+        self.assertTrue(all(x["status"] == "eligible" for x in report["candidates"]))
+
+    @unittest.skipUnless(shutil.which("node"), "Node required for JavaScript guard execution")
+    def test_js_guard_has_no_typescript_syntax_and_preserves_fallback(self):
+        plan, fn, original = self.plan("return x + y;")
+        wrapper = self.root / "blood" / "fake.mjs"
+        wrapper.parent.mkdir()
+        wrapper.write_text("export function callBloodSync(fn, ...args) { return 1234567; }")
+        check = self.root / "check.mjs"
+        check.write_text('''import assert from "node:assert/strict";
+import { score } from "./core.mjs";
+assert.equal(score(2, 3), 1234567);
+assert.equal(score("2", 3), "23");
+assert.ok(Object.is(score(-0,-0),-0));
+assert.ok(Number.isNaN(score(undefined,1)));
+assert.equal(score(0.5, 1), 1.5);
+process.env.BLOOD_ANYTHING_MODE = "legacy";
+assert.equal(score(2, 3), 5);''')
+        result = autoport.apply_guard(self.root, plan, fn, original, "blood/fake.mjs", ["node", "check.mjs"], 20)
+        self.assertEqual(result["status"], "applied")
+        self.assertNotIn("<number>", self.file.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

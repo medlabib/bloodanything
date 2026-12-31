@@ -174,7 +174,7 @@ pub fn run_lift(root: &Path, slug: &str, verify_cmd: Option<&[String]>, dry_run:
     // retain the original body outside it. Generic lift removes that guard.
     let autoport_marker = unit_dir(root, slug).join("autoport.json");
     let autoport_header = fs::read_to_string(blood_anything_core::blood_pkg_dir(root, slug).join("port.blood"))
-        .is_ok_and(|s| s.starts_with("// Deterministically lowered from Python source;") || s.starts_with("// Deterministically lowered from TypeScript source;"));
+        .is_ok_and(|s| s.starts_with("// Deterministically lowered from Python source;") || s.starts_with("// Deterministically lowered from TypeScript source;") || s.starts_with("// Deterministically lowered from JavaScript source;"));
     if autoport_marker.exists() || autoport_header {
         return Err(fail("automatic ports require guarded auto-port --apply --resume with a verification command; generic lift would remove the input-domain fallback"));
     }
@@ -268,8 +268,10 @@ mod tests {
         assert!(run_lift(root,&u.slug,None,true).unwrap_err().to_string().contains("guarded auto-port"));
         fs::remove_file(marker).unwrap();
         let port = blood_anything_core::blood_pkg_dir(root,&u.slug).join("port.blood");
-        write_atomic(&port,b"// Deterministically lowered from Python source; never derived from test outcomes.\n").unwrap();
-        assert!(run_lift(root,&u.slug,None,true).unwrap_err().to_string().contains("guarded auto-port"));
+        for lang in ["Python", "TypeScript", "JavaScript"] {
+            write_atomic(&port,format!("// Deterministically lowered from {lang} source; never derived from test outcomes.\n").as_bytes()).unwrap();
+            assert!(run_lift(root,&u.slug,None,true).unwrap_err().to_string().contains("guarded auto-port"));
+        }
     }
     #[test] fn rollback_refuses_later_edits_and_restores_exact_original() {
         let tmp=tempfile::tempdir().unwrap();

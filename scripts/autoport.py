@@ -1,4 +1,4 @@
-"""Conservative deterministic Python/TypeScript-to-Blood autoport, with evidence-gated cut-over.
+"""Conservative deterministic Python/TypeScript/JavaScript-to-Blood autoport, with evidence-gated cut-over.
 
 The compiler accepts only an explicitly typed, side-effect-free integer subset.
 It never imports the source during preview. Verification executes trusted legacy
@@ -433,6 +433,7 @@ class Translator:
 
 
 TS_PROFILE = "typescript-int32-v1"
+JS_PROFILE = "javascript-int32-v1"
 JS_MAX_SAFE = 2**53 - 1
 # Restrict lexical syntax rather than accepting arbitrary JavaScript via text substitution.
 TS_TOKEN = re.compile(r"\s+|//[^\r\n]*|/\*[\s\S]*?\*/|===|!==|<=|>=|&&|\|\||\+\+|--|[A-Za-z_$][A-Za-z0-9_$]*|[0-9]+|[{}():;,=+*!<>-]")
@@ -446,7 +447,8 @@ typeof undefined unique unknown var void while with yield arguments eval""".spli
 
 class TypedScriptParser:
     """A closed, deliberately small ESM TypeScript grammar; never runs source text."""
-    def __init__(self, source):
+    def __init__(self, source, typed=True):
+        self.typed = typed
         if not source.isascii() or any(ord(c) < 32 and c not in "\t\r\n" for c in source):
             raise Refusal("TypeScript v1 requires ASCII source with ordinary line endings")
         self.tokens = []
@@ -580,20 +582,23 @@ class TypedScriptParser:
                 while True:
                     name = self.name()
                     self.bind(name)
-                    self.take(":")
-                    self.take("number")
+                    if self.typed:
+                        self.take(":")
+                        self.take("number")
                     params.append(ast.arg(arg=name, annotation=ast.Name(id="int")))
                     if not self.accept(","):
                         break
             self.take(")")
-            self.take(":")
-            result, _, _ = self.take()
-            if result not in ("number", "boolean"):
-                self.error("return type must be number or boolean")
+            result = None
+            if self.typed:
+                self.take(":")
+                result, _, _ = self.take()
+                if result not in ("number", "boolean"):
+                    self.error("return type must be number or boolean")
             body, insertion = self.block()
             fn = ast.FunctionDef(name=symbol, args=ast.arguments(posonlyargs=[], args=params,
                 vararg=None, kwonlyargs=[], kw_defaults=[], kwarg=None, defaults=[]),
-                returns=ast.Name(id="int" if result == "number" else "bool"),
+                returns=ast.Name(id="int" if result == "number" else "bool") if result else None,
                 body=body, decorator_list=[], lineno=line)
             fn.insertion_offset = insertion
             functions.append(fn)
@@ -643,8 +648,8 @@ def project_file(root, relative):
     if p.is_absolute() or not p.parts or any(x == ".." for x in p.parts):
         raise Refusal("source must be a project-relative file")
     file = (root / p).resolve(strict=True)
-    if not file.is_file() or not file.is_relative_to(root) or file.suffix not in (".py", ".ts"):
-        raise Refusal("source must be a Python or TypeScript file inside the project")
+    if not file.is_file() or not file.is_relative_to(root) or file.suffix not in (".py", ".ts", ".mts", ".js", ".mjs"):
+        raise Refusal("source must be a Python, TypeScript or JavaScript file inside the project")
     if file != root / p:
         raise Refusal("symlinked source paths are unsupported")
     return file
@@ -700,19 +705,57 @@ def port_source(slug, symbol, count, core, return_type, language="Python"):
     return "\n".join(lines)
 
 
+def require_esm_js(root, file):
+    """For .js, require the nearest in-project package boundary to be ESM."""
+    if file.suffix != ".js":
+        return
+    for parent in file.parents:
+        if not parent.is_relative_to(root):
+            break
+        package = parent / "package.json"
+        if package.exists():
+            if package.is_symlink() or package.stat().st_size > MAX_SOURCE:
+                raise Refusal("unsupported JavaScript package boundary")
+            config = json.loads(package.read_text(encoding="utf-8"))
+            require(isinstance(config, dict) and config.get("type") == "module",
+                    "automatic .js ports require an explicit ESM package")
+            return
+    raise Refusal("automatic .js ports require an in-project package.json with type module; use .mjs otherwise")
+
+
+def script_frontend(root, file, text, symbol):
+    typed = file.suffix in (".ts", ".mts")
+    require_esm_js(root, file)
+    matches = [fn for fn in TypedScriptParser(text, typed).functions() if fn.name == symbol]
+    if len(matches) != 1:
+        raise Refusal("expected one exported synchronous function")
+    fn = matches[0]
+    if typed:
+        return fn, TypedScriptTranslator(fn), TS_PROFILE, "typescript"
+    # No guessing from examples. Require one statically consistent result kind
+    # for all control paths under the guarded integer-input contract.
+    reasons = []
+    for kind in ("int", "bool"):
+        fn.returns = ast.Name(id=kind)
+        translator = TypedScriptTranslator(fn)
+        try:
+            translator.lower()
+        except Refusal as exc:
+            reasons.append(str(exc))
+        else:
+            return fn, TypedScriptTranslator(fn), JS_PROFILE, "javascript"
+    raise Refusal("cannot infer a single integer or boolean result: " + "; ".join(reasons))
+
+
 def inspect(root, source, symbol):
     file = project_file(root, source)
     data = file.read_bytes()
     if len(data) > MAX_SOURCE:
         raise Refusal("source exceeds static inspection budget")
     text = data.decode("utf-8")
-    if file.suffix == ".ts":
-        matches = [fn for fn in TypedScriptParser(text).functions() if fn.name == symbol]
-        if len(matches) != 1:
-            raise Refusal("expected one exported typed function")
-        fn = matches[0]
-        translator = TypedScriptTranslator(fn)
-        return make_plan(root, file, data, fn, translator, TS_PROFILE, "typescript", "wasm")
+    if file.suffix != ".py":
+        fn, translator, profile, lang = script_frontend(root, file, text, symbol)
+        return make_plan(root, file, data, fn, translator, profile, lang, "wasm")
     tree = ast.parse(text, filename=str(file))
     matches = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == symbol]
     if len(matches) != 1 or not isinstance(matches[0], ast.FunctionDef):
@@ -741,7 +784,7 @@ def make_plan(root, file, data, fn, translator, profile, lang, target):
     unit_id = f"{relative}::{symbol}"
     slug = slug_for(unit_id)
     params = [a.arg for a in fn.args.args]
-    port = port_source(slug, symbol, len(params), core, translator.result_type, "TypeScript" if lang == "typescript" else "Python")
+    port = port_source(slug, symbol, len(params), core, translator.result_type, {"typescript": "TypeScript", "javascript": "JavaScript", "python": "Python"}[lang])
     return ({"supported": True, "profile": profile, "lang": lang, "target": target, "unit_id": unit_id, "unit_slug": slug,
              "source_file": relative, "source_sha256": sha(data), "symbol": symbol,
              "parameters": params, "builtin_guards": sorted(translator.builtin_guards), "return_type": translator.result_type, "domain": {"min": MIN_INPUT, "max": MAX_INPUT},
@@ -823,17 +866,18 @@ def guarded_typescript_source(text, fn, plan, wrapper):
     args = ", ".join(plan["parameters"])
     result = "number" if plan["return_type"] == "i64" else "boolean"
     newline = "\r\n" if "\r\n" in text else "\n"
+    type_argument = f"<{result}>" if plan["lang"] == "typescript" else ""
     guard = newline.join([
         "", "    // blood-anything: verified bounded port; retain original outside domain.",
         f'    if ((globalThis.process?.env?.BLOOD_ANYTHING_MODE ?? "blood").toLowerCase() === "blood" && ({cond})) {{',
-        f'        return {alias}<{result}>("{plan["symbol"]}", {args});', "    }", ""])
+        f'        return {alias}{type_argument}("{plan["symbol"]}", {args});', "    }", ""])
     import_line = f'import {{ callBloodSync as {alias} }} from {json.dumps(relative)};{newline}'
     return (import_line + text[:fn.insertion_offset] + guard + text[fn.insertion_offset:]).encode()
 
 
 def guarded_source(data, fn, plan, wrapper):
     text = data.decode("utf-8")
-    if plan.get("lang") == "typescript":
+    if plan.get("lang") in ("typescript", "javascript"):
         return guarded_typescript_source(text, fn, plan, wrapper)
     lines = text.splitlines(keepends=True)
     body = fn.body[1:] if ast.get_docstring(fn, clean=False) is not None else fn.body
@@ -950,9 +994,12 @@ def execute(binary, root, plan, fn, original, *, apply=False, verify_cmd=(), ite
             and not cfg.get("detected_effects") and len(cfg.get("functions", [])) == 1,
             "registered unit does not match the pure static plan")
     signature = cfg["functions"][0]
+    parameter_type = {"python": "i64", "typescript": "f64", "javascript": "std.json.Value"}[plan["lang"]]
+    result_type = ("std.json.Value" if plan["lang"] == "javascript" else
+                   "f64" if plan["lang"] == "typescript" and plan["return_type"] == "i64" else plan["return_type"])
     require(signature["name"] == plan["symbol"] and [p["name"] for p in signature["params"]] == plan["parameters"]
-            and all(p["blood_type"] == ("f64" if plan["lang"] == "typescript" else "i64") for p in signature["params"])
-            and signature["return_blood_type"] == ("f64" if plan["lang"] == "typescript" and plan["return_type"] == "i64" else plan["return_type"]),
+            and all(p["blood_type"] == parameter_type for p in signature["params"])
+            and signature["return_blood_type"] == result_type,
             "recording signature differs from translated signature")
     rows = input_rows(plan["symbol"], len(plan["parameters"]))
     inputs = state / "autoport-inputs.jsonl"
@@ -1012,7 +1059,7 @@ def project_candidates(root, file_limit=500, unit_limit=1000):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")
                          and not (Path(directory) / d).is_symlink())
         for name in sorted(names):
-            if not name.endswith((".py", ".ts")) or name.startswith("test_") or name.endswith(("_test.py", ".test.ts", ".spec.ts", ".d.ts")):
+            if not name.endswith((".py", ".ts", ".mts", ".js", ".mjs")) or name.startswith("test_") or name.endswith(("_test.py", ".test.ts", ".spec.ts", ".d.ts", ".d.mts", ".test.js", ".spec.js", ".test.mjs", ".spec.mjs")):
                 continue
             if scanned >= file_limit or considered >= unit_limit:
                 truncated = True
@@ -1026,8 +1073,9 @@ def project_candidates(root, file_limit=500, unit_limit=1000):
                 if source.stat().st_size > MAX_SOURCE:
                     raise Refusal("source exceeds static inspection budget")
                 text = source.read_text(encoding="utf-8")
-                functions = TypedScriptParser(text).functions() if source.suffix == ".ts" else ast.parse(text).body
-            except (OSError, SyntaxError, UnicodeError, Refusal, RecursionError) as exc:
+                functions = (ast.parse(text).body if source.suffix == ".py" else
+                             TypedScriptParser(text, source.suffix in (".ts", ".mts")).functions())
+            except (OSError, SyntaxError, UnicodeError, Refusal, RecursionError, ValueError) as exc:
                 candidates.append({"source_file": relative, "symbol": None,
                                    "status": "refused", "reason": str(exc)})
                 continue
@@ -1049,14 +1097,14 @@ def project_candidates(root, file_limit=500, unit_limit=1000):
                         item.update(status="existing_state", reason="review or resume explicitly with single-unit auto-port")
                     else:
                         item["status"] = "eligible"
-                except (Refusal, OSError, SyntaxError, UnicodeError, RecursionError) as exc:
+                except (Refusal, OSError, SyntaxError, UnicodeError, RecursionError, ValueError) as exc:
                     item.update(status="refused", reason=str(exc))
                 candidates.append(item)
             if truncated:
                 break
         if truncated:
             break
-    return {"profile": PROFILE, "profiles": [PROFILE, TS_PROFILE], "files_scanned": scanned, "functions_considered": considered,
+    return {"profile": PROFILE, "profiles": [PROFILE, TS_PROFILE, JS_PROFILE], "files_scanned": scanned, "functions_considered": considered,
             "truncated": truncated, "file_limit": file_limit, "unit_limit": unit_limit,
             "candidates": candidates}
 
@@ -1095,7 +1143,7 @@ def with_project_lock(root, action):
 
 
 def project_main(argv):
-    p = argparse.ArgumentParser(description="Discover and stage supported automatic Python and TypeScript ports across a project")
+    p = argparse.ArgumentParser(description="Discover and stage supported automatic Python, TypeScript and JavaScript ports across a project")
     p.add_argument("--project", action="store_true", required=True)
     p.add_argument("project_root", type=Path)
     p.add_argument("--bin", default="blood-anything")

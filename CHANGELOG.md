@@ -2,6 +2,10 @@
 
 ## Unreleased — deterministic automatic porting
 
+- P15: Infer a consistent scalar result for ESM JavaScript functions, reuse
+  exact-number lowering and guarded Wasm dispatch, and scan mixed-language
+  projects including explicit ESM package boundaries.
+
 - P14: Add closed typed TypeScript integer frontend, exact JavaScript arithmetic
   and negative-zero proofs, mixed project discovery, verified Wasm workflow, and
   guarded Node ESM cut-over with legacy fallback and exact rollback.

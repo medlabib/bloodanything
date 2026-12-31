@@ -102,3 +102,19 @@ jobs:
             target/release/blood-anything rollback "$RUNNER_TEMP/autoport-ts" "$slug"
             cmp "$RUNNER_TEMP/autoport-ts/score.ts" examples/autoport-ts/score.ts
           done
+      - name: Verify full automatic JavaScript Wasm port and rollback
+        if: matrix.example == 'ts-markdown-parser'
+        run: |
+          cp -a examples/autoport-js "$RUNNER_TEMP/autoport-js"
+          target/release/blood-anything auto-port-project "$RUNNER_TEMP/autoport-js" --verify --limit 2 > "$RUNNER_TEMP/autoport-js-report.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(json.dumps(r["results"], indent=2)); assert r["verified"] == 2 and r["failed"] == 0' "$RUNNER_TEMP/autoport-js-report.json"
+          for symbol in energyBudget fitsBudget; do
+            slug="energy_mjs_${symbol,,}"
+            if target/release/blood-anything lift "$RUNNER_TEMP/autoport-js" "$slug" --dry-run; then
+              echo "unguarded lift unexpectedly accepted JavaScript autoport"
+              exit 1
+            fi
+            target/release/blood-anything auto-port "$RUNNER_TEMP/autoport-js" energy.mjs "$symbol" --apply --resume --iterations 100 -- node check.mjs
+            target/release/blood-anything rollback "$RUNNER_TEMP/autoport-js" "$slug"
+            cmp "$RUNNER_TEMP/autoport-js/energy.mjs" examples/autoport-js/energy.mjs
+          done

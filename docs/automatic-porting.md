@@ -1,6 +1,6 @@
 # Automatic porting (experimental)
 
-BloodAnything now has deterministic Python and TypeScript frontends that lower conservative
+BloodAnything now has deterministic Python, TypeScript and JavaScript frontends that lower conservative
 typed subsets into Blood and runs the same evidence workflow used for manual ports.
 It does not use an LLM or learn expected answers from fixtures.
 
@@ -33,7 +33,7 @@ blood-anything auto-port-project .
 blood-anything auto-port-project . --verify --limit 10
 ```
 
-The project scan is read-only by default. It walks Python and TypeScript source files (excluding
+The project scan is read-only by default. It walks Python, TypeScript and ESM JavaScript source files (excluding
 build, generated, test and hidden directories), classifies top-level functions
 as eligible, refused with a reason, or existing migration state, and returns
 aggregate counts and bounded candidate rows. Scanning is capped at 500 files
@@ -83,7 +83,7 @@ functional equivalence or production safety.
 ## TypeScript integer profile: `typescript-int32-v1`
 
 Requires Node.js 22+ with type stripping and a Node ESM project. Supports ASCII
-`.ts` modules consisting solely of named exported synchronous functions with
+`.ts` or `.mts` modules consisting solely of named exported synchronous functions with
 one to six explicit `number` parameters and `number` or `boolean` results.
 Functions may use integer literals, arithmetic `+`, `-`, `*`, strict integer
 comparisons, explicit boolean conditions, local `const` declarations with
@@ -99,7 +99,7 @@ possibly zero operands). This intentionally refuses some valid arithmetic.
 Guarded apply uses the generated synchronous Node Wasm wrapper, checks
 `typeof`, integrality, signed-i32 bounds and negative zero, and retains the
 original body for all other inputs. It does not implement browser, CommonJS,
-general floating point, untyped JS or TypeScript type-system semantics.
+general floating point or TypeScript type-system semantics.
 
 ```sh
 blood-anything auto-port . score.ts weightedScore
@@ -111,6 +111,26 @@ blood-anything rollback . score_ts_weightedscore
 The [TypeScript showcase](../examples/autoport-ts/) includes numerical and
 boolean results plus signed-zero-sensitive fallback tests.
 
+## JavaScript integer profile: `javascript-int32-v1`
+
+The ESM JavaScript frontend shares TypeScript's restricted grammar and exact
+safe-integer/negative-zero proofs. It accepts `.mjs` and `.js` source (the
+latter only within an explicit in-project ESM package boundary), named
+exported functions with one to six untyped positional parameters, and a single
+consistently inferred integer or boolean result. Inference is static: it
+does not learn from the test corpus or execute unknown source. Mixed results,
+implicit truthiness, calls, coercive equality, and unsupported syntax are
+refused. The Node synchronous Wasm guard retains the original behavior for
+all non-integer, out-of-range and negative-zero inputs, including coercion
+that may occur in the legacy function outside the guarded profile.
+
+```sh
+blood-anything auto-port . energy.mjs energyBudget --verify
+blood-anything auto-port . energy.mjs energyBudget --apply --resume -- node check.mjs
+blood-anything rollback . energy_mjs_energybudget
+```
+
+See the [JavaScript showcase](../examples/autoport-js/).
 ## Verify and guarded apply
 
 Verify runs the actual CLI pipeline: analyze/register → deterministic boundary
