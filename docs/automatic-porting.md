@@ -103,6 +103,23 @@ an arbitrary entire codebase. MCP's `auto_port_project` accepts
 
 See the [mixed-language example](../examples/autoport-mixed/).
 
+## Project recovery
+
+```sh
+blood-anything auto-port-recover .
+blood-anything auto-port-recover . --apply
+```
+
+Preview discovers managed rollback anchors, validates the original bytes,
+member identities and current source hashes, and reports ready backups,
+conflicts and manual lifts. Apply requires an explicit flag. It refuses to
+touch any source if one managed backup conflicts, and never restores manual
+lift backups. It invokes the existing exact-byte rollback for each ready
+file, stops on a late failure and reports completed and unattempted anchors.
+The process is atomic per file, not across the whole project. If a source
+already changed after cut-over, review the backup and reconcile edits
+manually. MCP provides `auto_port_recover` with `preview` and `apply` modes.
+
 ## File-wide transaction
 
 A file may contain several eligible functions. Applying them individually

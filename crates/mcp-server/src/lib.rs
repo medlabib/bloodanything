@@ -542,6 +542,26 @@ impl McpServerState {
                     "content":[{"type":"text","text":format!("Project auto-port: {summary}")}],
                     "structuredContent":report}), None))
             }
+            "auto_port_recover" => {
+                let mode = args.get("mode").and_then(Value::as_str).unwrap_or("preview");
+                let mut cmd = vec!["--recover-project".into(), project_root.to_owned()];
+                match mode {
+                    "preview" => {},
+                    "apply" => cmd.push("--apply".into()),
+                    _ => return Err("mode must be preview or apply".into()),
+                }
+                if let Some(n) = args.get("limit").and_then(Value::as_u64) {
+                    cmd.extend(["--limit".into(), n.to_string()]);
+                }
+                let output = autoport_command(&cmd)?;
+                let report: Value = serde_json::from_slice(&output.stdout)
+                    .map_err(|_| format!("auto-port-recover returned invalid JSON: {}", String::from_utf8_lossy(&output.stderr)))?;
+                let summary = report.get("reason").and_then(Value::as_str)
+                    .or_else(||report.get("status").and_then(Value::as_str)).unwrap_or("unknown");
+                Ok((json!({"resultType":"complete","isError":!output.status.success(),
+                    "content":[{"type":"text","text":format!("Auto-port recovery: {summary}")}],
+                    "structuredContent":report}),None))
+            }
             "auto_port_file" => {
                 let source = req_str(args, "source_file")?;
                 let mode = args.get("mode").and_then(Value::as_str).unwrap_or("preview");
@@ -1045,6 +1065,10 @@ fn tool_definitions() -> Vec<Value> {
             "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"verify":{"type":"boolean","default":false},"apply":{"type":"boolean","default":false},
                 "verify_cmd":{"type":"array","minItems":1,"items":{"type":"string"}},"limit":{"type":"integer","minimum":1,"maximum":100},"iterations":{"type":"integer","minimum":1,"maximum":100000}},
                 "required":["project_root"]}}),
+        json!({"name":"auto_port_recover","description":"Read-only inventory of automatic migration rollback anchors; explicit apply restores all unchanged managed sources with the existing rollback command. Refuses any conflicting backup before making edits and never restores manual lift backups.",
+            "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},
+                "mode":{"type":"string","enum":["preview","apply"],"default":"preview"},"limit":{"type":"integer","minimum":1,"maximum":100}},
+                "required":["project_root"]}}),
         json!({"name":"auto_port_file","description":"Preview all eligible functions in one source file or explicitly verify and apply them as one guarded source transaction. Every selected port must pass gate/fuzz/audit before the source changes. The report provides a single rollback anchor. Apply requires a trusted verification command.",
             "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"source_file":{"type":"string"},
                 "mode":{"type":"string","enum":["preview","apply"],"default":"preview"},"limit":{"type":"integer","minimum":1,"maximum":100},
@@ -1457,6 +1481,6 @@ mod tests {
             .handle_rpc(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .await
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 17);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 18);
     }
 }

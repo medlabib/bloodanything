@@ -2,6 +2,10 @@
 
 ## Unreleased — deterministic automatic porting
 
+- P18: Discover and recover managed automatic migration backups project-wide,
+  with read-only preview, original/source/identity hash validation, conflict
+  preflight, manual-lift exclusion and existing exact-byte rollback reuse.
+
 - P17: Project-wide opt-in guarded apply over complete eligible file groups,
   with preflight checks, per-file transaction budgets, fail-fast reporting,
   and consolidated rollback anchors across Python and JavaScript/Wasm.

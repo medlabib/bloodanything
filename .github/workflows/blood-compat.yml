@@ -145,7 +145,19 @@ jobs:
           cp -a examples/autoport-mixed "$RUNNER_TEMP/autoport-mixed"
           target/release/blood-anything auto-port-project "$RUNNER_TEMP/autoport-mixed" --apply --limit 3 -- python3 check.py > "$RUNNER_TEMP/mixed-report.json"
           python3 -c 'import json,sys;r=json.load(open(sys.argv[1]));assert r["status"]=="applied" and r["applied_files"]==2 and r["applied_units"]==3 and len(r["rollback_anchors"])==2' "$RUNNER_TEMP/mixed-report.json"
-          target/release/blood-anything rollback "$RUNNER_TEMP/autoport-mixed" filter_mjs_isallowed
-          target/release/blood-anything rollback "$RUNNER_TEMP/autoport-mixed" math_core_py_score
+          target/release/blood-anything auto-port-recover "$RUNNER_TEMP/autoport-mixed" > "$RUNNER_TEMP/recovery-preview.json"
+          python3 -c 'import json,sys;r=json.load(open(sys.argv[1]));assert r["ready"]==2 and r["conflicts"]==0' "$RUNNER_TEMP/recovery-preview.json"
+          cp "$RUNNER_TEMP/autoport-mixed/filter.mjs" "$RUNNER_TEMP/guarded-filter.mjs"
+          cp "$RUNNER_TEMP/autoport-mixed/math_core.py" "$RUNNER_TEMP/guarded-math.py"
+          printf '\n// intervening edit\n' >> "$RUNNER_TEMP/autoport-mixed/filter.mjs"
+          if target/release/blood-anything auto-port-recover "$RUNNER_TEMP/autoport-mixed" --apply > "$RUNNER_TEMP/recovery-blocked.json"; then
+            echo "recovery unexpectedly overwrote an intervening edit"
+            exit 1
+          fi
+          python3 -c 'import json,sys;assert json.load(open(sys.argv[1]))["status"]=="blocked"' "$RUNNER_TEMP/recovery-blocked.json"
+          cmp "$RUNNER_TEMP/autoport-mixed/math_core.py" "$RUNNER_TEMP/guarded-math.py"
+          cp "$RUNNER_TEMP/guarded-filter.mjs" "$RUNNER_TEMP/autoport-mixed/filter.mjs"
+          target/release/blood-anything auto-port-recover "$RUNNER_TEMP/autoport-mixed" --apply > "$RUNNER_TEMP/recovery-result.json"
+          python3 -c 'import json,sys;r=json.load(open(sys.argv[1]));assert r["status"]=="recovered" and len(r["rolled_back"])==2' "$RUNNER_TEMP/recovery-result.json"
           cmp "$RUNNER_TEMP/autoport-mixed/filter.mjs" examples/autoport-mixed/filter.mjs
           cmp "$RUNNER_TEMP/autoport-mixed/math_core.py" examples/autoport-mixed/math_core.py

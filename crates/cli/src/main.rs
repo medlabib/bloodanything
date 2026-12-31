@@ -84,6 +84,16 @@ enum Commands {
         #[arg(last=true)]
         verify_cmd: Vec<String>,
     },
+    /// Discover and restore unchanged automatic-port source files; preview by default
+    AutoPortRecover {
+        project_root: PathBuf,
+        #[arg(long)]
+        apply: bool,
+        #[arg(long, default_value_t=100)]
+        limit: usize,
+        #[arg(long, default_value_t=300)]
+        timeout: u64,
+    },
     /// Preview or transactionally apply all eligible functions in one source file
     AutoPortFile {
         project_root: PathBuf,
@@ -253,6 +263,15 @@ async fn main() -> Result<()> {
             if verify { args.push("--verify".into()); }
             if apply { args.push("--apply".into()); }
             if !verify_cmd.is_empty() { args.push("--".into()); args.extend(verify_cmd); }
+            let output = autoport_command(&args).map_err(anyhow::Error::msg)?;
+            print!("{}", String::from_utf8_lossy(&output.stdout));
+            eprint!("{}", String::from_utf8_lossy(&output.stderr));
+            if !output.status.success() { std::process::exit(output.status.code().unwrap_or(1)); }
+        }
+        Commands::AutoPortRecover { project_root, apply, limit, timeout } => {
+            let mut args = vec!["--recover-project".into(), project_root.to_string_lossy().into_owned(),
+                "--limit".into(), limit.to_string(), "--timeout".into(), timeout.to_string()];
+            if apply { args.push("--apply".into()); }
             let output = autoport_command(&args).map_err(anyhow::Error::msg)?;
             print!("{}", String::from_utf8_lossy(&output.stdout));
             eprint!("{}", String::from_utf8_lossy(&output.stderr));

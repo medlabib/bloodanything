@@ -1339,6 +1339,124 @@ def project_apply(binary, root, report, limit, verify_cmd, iterations, timeout):
             "source_modified": any(r.get("source_modified") for r in results), "atomicity":"per_file"}
 
 
+def recovery_inventory(root, limit):
+    units = safe_path(root, ".blood-anything/units")
+    report = []
+    if not units.exists():
+        return report
+    directories = sorted(d for d in units.iterdir() if d.is_dir())
+    require(len(directories) <= 1000, "recovery inventory exceeds unit directory budget")
+    for directory in directories:
+        anchor = directory.name
+        path = safe_path(root, directory.relative_to(root) / "lift-backup.json")
+        if not path.is_file():
+            continue
+        row = {"rollback_anchor": anchor, "backup_file": path.relative_to(root).as_posix()}
+        marker = safe_path(root, directory.relative_to(root) / "autoport.json")
+        try:
+            require(path.stat().st_size <= 8 * MAX_SOURCE, "rollback backup exceeds inspection budget")
+            backup = json.loads(path.read_text(encoding="utf-8"))
+            require(isinstance(backup.get("source_file"), str), "invalid rollback source path")
+            row["source_file"] = backup["source_file"]
+            if not marker.is_file():
+                report.append({**row, "status": "manual", "reason": "not managed by automatic porting"})
+                continue
+            members = backup.get("unit_slugs", [anchor])
+            require(isinstance(members, list) and members and members[0] == anchor
+                    and len(members) <= 100 and all(isinstance(s, str) and re.fullmatch(r"[a-z0-9_]+", s) for s in members)
+                    and len(members) == len(set(members)) and backup.get("rollback_anchor", anchor) == anchor,
+                    "invalid automatic rollback group")
+            row["unit_slugs"] = members
+            original = backup["original"].encode("utf-8")
+            require(sha(original) == backup["before_sha256"], "rollback original hash mismatch")
+            for slug in members:
+                unit_marker = safe_path(root, f".blood-anything/units/{slug}/autoport.json")
+                metadata = json.loads(unit_marker.read_text(encoding="utf-8"))
+                require(metadata.get("profile") in (PROFILE, TS_PROFILE, JS_PROFILE)
+                        and metadata.get("schema_version") == VERSION
+                        and metadata.get("source_sha256") == backup["before_sha256"]
+                        and metadata.get("unit_id", "").startswith(row["source_file"] + "::")
+                        and slug_for(metadata["unit_id"]) == slug,
+                        "rollback group does not match automatic port identities")
+            source = project_file(root, row["source_file"])
+            require(sha(source.read_bytes()) == backup["after_sha256"],
+                    "source changed since cut-over; refusing to overwrite edits")
+            row.update(status="ready", before_sha256=backup["before_sha256"], after_sha256=backup["after_sha256"])
+        except (Refusal, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            row.update(status="conflict", reason=str(exc))
+        report.append(row)
+    managed = [r for r in report if r["status"] != "manual"]
+    require(len(managed) <= limit, "automatic rollback inventory exceeds limit; increase limit explicitly")
+    # Stacked backups for the same file require a person to choose recovery order.
+    seen = {}
+    for row in report:
+        source = row.get("source_file")
+        if source:
+            seen.setdefault(source, []).append(row)
+    for group in seen.values():
+        if len(group) > 1:
+            for row in group:
+                if row["status"] != "manual":
+                    row.update(status="conflict", reason="multiple active rollback backups point to this file")
+    return report
+
+
+def recover_project(binary, root, inventory, timeout):
+    if any(r["status"] == "conflict" for r in inventory):
+        return {"status": "blocked", "source_modified": False, "rolled_back": [], "inventory": inventory}
+    ready = [r for r in inventory if r["status"] == "ready"]
+    results = []
+    for row in ready:
+        try:
+            source = project_file(root, row["source_file"])
+            require(sha(source.read_bytes()) == row["after_sha256"], "source changed after recovery preflight")
+            result = run_json(binary, root, "rollback", row["rollback_anchor"], timeout=timeout)
+            require(result.get("rolled_back") is True and sha(source.read_bytes()) == row["before_sha256"]
+                    and not safe_path(root, row["backup_file"]).exists(), "rollback did not restore exact source")
+            results.append({**row, "status":"rolled_back"})
+        except (Refusal, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            try:
+                changed = sha(project_file(root, row["source_file"]).read_bytes()) != row["after_sha256"]
+            except (Refusal, OSError):
+                changed = True
+            results.append({**row, "status":"failed", "reason":str(exc), "source_modified":changed})
+            break
+    rolled = [r for r in results if r["status"] == "rolled_back"]
+    return {"status": "partial" if len(rolled) != len(ready) else "recovered" if rolled else "nothing_to_recover",
+            "source_modified": bool(rolled) or any(r.get("source_modified") for r in results), "rolled_back": rolled, "results": results, "inventory": inventory,
+            "unattempted": [r["rollback_anchor"] for r in ready[len(results):]], "atomicity":"per_file"}
+
+
+def recover_main(argv):
+    p = argparse.ArgumentParser(description="Discover automatic rollback anchors and optionally restore all unchanged files")
+    p.add_argument("--recover-project", action="store_true", required=True)
+    p.add_argument("project_root", type=Path)
+    p.add_argument("--bin", default="blood-anything")
+    p.add_argument("--apply", action="store_true")
+    p.add_argument("--limit", type=int, default=100)
+    p.add_argument("--timeout", type=int, default=300)
+    args = p.parse_args(argv)
+    try:
+        require(1 <= args.limit <= 100 and args.timeout > 0, "invalid recovery budget")
+        root = args.project_root.resolve(strict=True)
+        require(root.is_dir(), "project root is not a directory")
+        def recover():
+            inventory = recovery_inventory(root, args.limit)
+            if args.apply:
+                binary = shutil.which(args.bin) or (str(Path(args.bin).resolve()) if Path(args.bin).is_file() else None)
+                require(binary, "blood-anything CLI not found")
+                return recover_project(Path(binary).resolve(), root, inventory, args.timeout)
+            return {"status":"preview", "source_modified":False, "inventory":inventory,
+                    "ready":sum(r["status"]=="ready" for r in inventory),
+                    "conflicts":sum(r["status"]=="conflict" for r in inventory)}
+        report = with_project_lock(root, recover) if args.apply else recover()
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return int(report["status"] in ("partial", "blocked"))
+    except (Refusal, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        print(json.dumps({"status":"refused","reason":str(exc)}, ensure_ascii=False))
+        return 1
+
+
 def project_main(argv):
     if "--" in argv:
         i = argv.index("--")
@@ -1403,6 +1521,8 @@ def main(argv=None):
     # The embedded CLI prepends --bin; mode switches only before the
     # verification command separator, never inside a verification command.
     options = argv[:argv.index("--") if "--" in argv else len(argv)]
+    if "--recover-project" in options:
+        return recover_main(argv)
     if "--file" in options:
         return file_main(argv)
     if "--project" in options:

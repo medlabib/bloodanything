@@ -578,5 +578,78 @@ class ProjectApplyTests(unittest.TestCase):
             autoport.project_apply("fake",self.root,autoport.project_candidates(self.root),3,[],100,10)
 
 
+class ProjectRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+
+    def make_backup(self, filename, symbols):
+        source = self.root / filename
+        source.write_text("".join(f"def {name}(x: int) -> int:\n    return x + 1\n\n" for name in symbols), encoding="utf-8")
+        original = source.read_bytes()
+        plans = [autoport.inspect(self.root, filename, name)[0] for name in symbols]
+        slugs = [p["unit_slug"] for p in plans]
+        next_bytes = original + b"# simulated guarded source\n"
+        source.write_bytes(next_bytes)
+        for plan in plans:
+            state = self.root / ".blood-anything" / "units" / plan["unit_slug"]
+            state.mkdir(parents=True)
+            marker = {k:plan[k] for k in ("profile","unit_id","source_sha256","generated_sha256")}
+            marker["schema_version"] = autoport.VERSION
+            (state / "autoport.json").write_text(json.dumps(marker), encoding="utf-8")
+        path = self.root / ".blood-anything" / "units" / slugs[0] / "lift-backup.json"
+        path.write_text(json.dumps({"source_file":filename,"original":original.decode(),
+                      "before_sha256":autoport.sha(original),"after_sha256":autoport.sha(next_bytes),
+                      "unit_slugs":slugs,"rollback_anchor":slugs[0]}), encoding="utf-8")
+        return source, original, path
+
+    def test_inventory_recognizes_group_and_exact_source_hash(self):
+        source, original, backup = self.make_backup("a.py", ["add","sub"])
+        inventory = autoport.recovery_inventory(self.root, 10)
+        self.assertEqual(len(inventory), 1)
+        self.assertEqual(inventory[0]["status"], "ready")
+        self.assertEqual(inventory[0]["unit_slugs"], ["a_py_add","a_py_sub"])
+        self.assertNotEqual(source.read_bytes(), original)
+        self.assertTrue(backup.exists())
+
+    def test_conflict_blocks_every_rollback_before_writes(self):
+        source, _, _ = self.make_backup("a.py", ["add"])
+        self.make_backup("b.py", ["sub"])
+        source.write_bytes(source.read_bytes() + b"# user edit")
+        inventory = autoport.recovery_inventory(self.root, 10)
+        with patch.object(autoport, "run_json") as runner:
+            report = autoport.recover_project("fake", self.root, inventory, 10)
+        runner.assert_not_called()
+        self.assertEqual(report["status"], "blocked")
+        self.assertEqual(len([r for r in inventory if r["status"]=="conflict"]), 1)
+
+    def test_recovery_orchestrates_existing_rollback(self):
+        a, ao, _ = self.make_backup("a.py", ["add","sub"])
+        b, bo, _ = self.make_backup("b.py", ["score"])
+        def simulate_rollback(binary, root, command, anchor, timeout):
+            self.assertEqual(command,"rollback")
+            backup = root / ".blood-anything" / "units" / anchor / "lift-backup.json"
+            payload = json.loads(backup.read_text(encoding="utf-8"))
+            (root / payload["source_file"]).write_bytes(payload["original"].encode())
+            backup.unlink()
+            return {"rolled_back":True}
+        with patch.object(autoport,"run_json",side_effect=simulate_rollback):
+            report = autoport.recover_project("fake",self.root,autoport.recovery_inventory(self.root,10),10)
+        self.assertEqual(report["status"],"recovered")
+        self.assertEqual(a.read_bytes(),ao)
+        self.assertEqual(b.read_bytes(),bo)
+
+    def test_manual_backup_skipped_and_tampered_identity_conflicts(self):
+        _, _, backup = self.make_backup("a.py", ["add"])
+        (backup.parent / "autoport.json").unlink()
+        self.assertEqual(autoport.recovery_inventory(self.root,10)[0]["status"],"manual")
+        _, _, backup = self.make_backup("b.py", ["pred"])
+        marker = backup.parent / "autoport.json"
+        marker.write_text("{}", encoding="utf-8")
+        rows = autoport.recovery_inventory(self.root,10)
+        self.assertEqual([r["status"] for r in rows], ["manual","conflict"])
+
+
 if __name__ == "__main__":
     unittest.main()

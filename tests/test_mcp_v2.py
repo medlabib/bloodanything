@@ -109,7 +109,7 @@ def test_stdio_discover_skills_and_cockpit_with_live_blood_guide():
     # 5. JSON Schema 2020-12 & explicit project_root
     tools = resps[4]["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert {"auto_port_project", "auto_port_file", "auto_port", "doctor", "analyze", "plan", "register", "register_adapter", "record", "bridge", "audit", "gate", "fuzz", "bench", "lift", "rollback", "cockpit"} == names
+    assert {"auto_port_project", "auto_port_file", "auto_port_recover", "auto_port", "doctor", "analyze", "plan", "register", "register_adapter", "record", "bridge", "audit", "gate", "fuzz", "bench", "lift", "rollback", "cockpit"} == names
     for t in tools:
         assert "project_root" in t["inputSchema"]["required"]
 
@@ -414,3 +414,10 @@ def test_offline_autoport_file_preview(tmp_path):
     assert report["status"] == "preview"
     assert {u["symbol"] for u in report["eligible"]} == {"add", "test"}
     assert list(tmp_path.iterdir()) == [source]
+
+def test_offline_autoport_recovery_preview_empty(tmp_path):
+    report = _stdio_exchange([{"jsonrpc":"2.0","id":1,"method":"tools/call",
+        "params":{"name":"auto_port_recover","arguments":{"project_root":str(tmp_path)}}}])[0]["result"]["structuredContent"]
+    assert report["status"] == "preview"
+    assert report["inventory"] == []
+    assert list(tmp_path.iterdir()) == []
