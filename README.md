@@ -45,6 +45,7 @@ It does not translate unsupported constructs or claim arbitrary language coverag
 ```sh
 blood-anything auto-port-project .
 blood-anything auto-port-project . --verify --limit 10
+blood-anything auto-port-project . --apply --limit 10 -- python3 check.py
 # Apply every eligible function in one file as a guarded transaction:
 blood-anything auto-port-file . math_core.py --apply -- python3 check.py
 # Or target one function:

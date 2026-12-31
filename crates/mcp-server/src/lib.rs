@@ -516,11 +516,22 @@ impl McpServerState {
                 if args.get("verify").and_then(Value::as_bool).unwrap_or(false) {
                     cmd.push("--verify".into());
                 }
+                if args.get("apply").and_then(Value::as_bool).unwrap_or(false) {
+                    cmd.push("--apply".into());
+                }
                 if let Some(n) = args.get("limit").and_then(Value::as_u64) {
                     cmd.extend(["--limit".into(), n.to_string()]);
                 }
                 if let Some(n) = args.get("iterations").and_then(Value::as_u64) {
                     cmd.extend(["--iterations".into(), n.to_string()]);
+                }
+                if let Some(command) = args.get("verify_cmd") {
+                    let command = command.as_array().filter(|v| !v.is_empty() && v.iter().all(|v|v.as_str().is_some_and(|s|!s.is_empty())))
+                        .ok_or_else(|| "verify_cmd must be a nonempty string array".to_string())?;
+                    cmd.push("--".into());
+                    cmd.extend(command.iter().map(|v|v.as_str().unwrap().to_owned()));
+                } else if args.get("apply").and_then(Value::as_bool).unwrap_or(false) {
+                    return Err("apply requires an explicit verify_cmd".into());
                 }
                 let output = autoport_command(&cmd)?;
                 let report: Value = serde_json::from_slice(&output.stdout)
@@ -1030,9 +1041,9 @@ fn tool_definitions() -> Vec<Value> {
     unit_props["unit_slug"] = json!({ "type": "string", "description": "Migrated unit slug." });
 
     vec![
-        json!({"name":"auto_port_project","description":"Scan a bounded project for supported Python, typed TypeScript and ESM JavaScript automatic ports without importing code. Explicit verify stages eligible new units sequentially, never cuts over callers, and reports partial failures.",
-            "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"verify":{"type":"boolean","default":false},
-                "limit":{"type":"integer","minimum":1,"maximum":100},"iterations":{"type":"integer","minimum":1,"maximum":100000}},
+        json!({"name":"auto_port_project","description":"Scan a bounded project for supported Python, typed TypeScript and ESM JavaScript automatic ports without importing code. Explicit verify stages eligible new units sequentially. Explicit apply verifies and cuts over whole source files within the unit limit using per-file transactions, requires verify_cmd and reports rollback anchors and partial failures.",
+            "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"verify":{"type":"boolean","default":false},"apply":{"type":"boolean","default":false},
+                "verify_cmd":{"type":"array","minItems":1,"items":{"type":"string"}},"limit":{"type":"integer","minimum":1,"maximum":100},"iterations":{"type":"integer","minimum":1,"maximum":100000}},
                 "required":["project_root"]}}),
         json!({"name":"auto_port_file","description":"Preview all eligible functions in one source file or explicitly verify and apply them as one guarded source transaction. Every selected port must pass gate/fuzz/audit before the source changes. The report provides a single rollback anchor. Apply requires a trusted verification command.",
             "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"source_file":{"type":"string"},

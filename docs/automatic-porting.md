@@ -80,6 +80,29 @@ The preview outputs the generated source, source hash, input domain and
 profile. Static range analysis proves representability within its model, **not**
 functional equivalence or production safety.
 
+## Project-wide guarded apply
+
+```sh
+blood-anything auto-port-project . --apply --limit 10 -- python3 check.py
+```
+
+Unlike `--verify`, explicit `--apply` changes the source files. It preflights a
+complete bounded source inventory, selects whole files without splitting them
+across the unit budget, rejects manual/stale state and active rollback backups,
+and applies each eligible file transaction with its own real gate, fuzz, audit
+and supplied verification command. A report lists applied files and units,
+skipped groups, any failure, unattempted groups, and rollback anchors.
+
+Atomicity is per-file: a failure stops subsequent changes but previously
+successful files remain applied. Review and roll back their reported anchors
+if necessary. Unsupported source is left untouched, and a truncated inventory
+or missing verification command refuses apply. The limit is at most 100
+eligible functions across the selected files; it is not a promise to migrate
+an arbitrary entire codebase. MCP's `auto_port_project` accepts
+`apply: true`, `limit`, and `verify_cmd`.
+
+See the [mixed-language example](../examples/autoport-mixed/).
+
 ## File-wide transaction
 
 A file may contain several eligible functions. Applying them individually

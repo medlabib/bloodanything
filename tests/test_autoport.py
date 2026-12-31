@@ -519,5 +519,64 @@ class FileAutoPortTests(unittest.TestCase):
         self.assertEqual(self.file.read_text().count("import { callBloodSync"), 2)
 
 
+class ProjectApplyTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        (self.root / "a.py").write_text("def add(x: int) -> int:\n    return x + 1\n\ndef pred(x: int) -> bool:\n    return x > 0\n", encoding="utf-8")
+        (self.root / "b.mjs").write_text("export function add(x) { return x + 1; }", encoding="utf-8")
+
+    def mock_apply(self, binary, root, entries, original, cmd, iterations, timeout):
+        slugs = [p["unit_slug"] for p, _ in entries]
+        return {"status":"applied","unit_slugs":slugs,"rollback_anchor":slugs[0],"source_modified":True}
+
+    def run_apply(self, limit):
+        return autoport.project_apply("fake", self.root, autoport.project_candidates(self.root), limit, ["unused"], 100, 10)
+
+    def test_limit_never_splits_file(self):
+        with patch.object(autoport, "apply_file", side_effect=self.mock_apply):
+            report = self.run_apply(1)
+        self.assertEqual(report["status"], "partial")
+        self.assertEqual(report["applied_units"], 1)
+        self.assertEqual(report["skipped_files"][0]["source_file"], "a.py")
+        self.assertEqual(report["rollback_anchors"], [{"source_file":"b.mjs","unit_slug":"b_mjs_add"}])
+
+    def test_grouped_project_report(self):
+        with patch.object(autoport, "apply_file", side_effect=self.mock_apply):
+            report = self.run_apply(3)
+        self.assertEqual(report["status"], "applied")
+        self.assertEqual(report["applied_files"], 2)
+        self.assertEqual(report["applied_units"], 3)
+        self.assertEqual(report["atomicity"], "per_file")
+        self.assertEqual(len(report["rollback_anchors"]), 2)
+
+    def test_fail_fast_and_retains_prior_rollback_anchors(self):
+        (self.root / "c.py").write_text("def sub(x: int) -> int:\n    return x - 1\n", encoding="utf-8")
+        result = {"status":"applied","unit_slugs":["a_py_add","a_py_pred"],"rollback_anchor":"a_py_add","source_modified":True}
+        with patch.object(autoport,"apply_file",side_effect=[result,autoport.Refusal("second file failed")]) as mocked:
+            report = self.run_apply(4)
+        self.assertEqual(mocked.call_count, 2)
+        self.assertEqual(report["status"], "partial")
+        self.assertEqual(report["unattempted_files"], ["c.py"])
+        self.assertEqual(len(report["rollback_anchors"]), 1)
+
+    def test_manual_state_is_skipped_before_edit(self):
+        (self.root / "blood" / "a_py_add").mkdir(parents=True)
+        with patch.object(autoport, "apply_file", side_effect=self.mock_apply):
+            report = self.run_apply(3)
+        self.assertEqual(report["skipped_files"][0]["source_file"], "a.py")
+        self.assertIn("manual", report["skipped_files"][0]["reason"])
+        self.assertEqual(report["applied_files"], 1)
+
+    def test_truncated_scan_and_missing_command_refuse(self):
+        report = autoport.project_candidates(self.root, file_limit=1)
+        self.assertTrue(report["truncated"])
+        with self.assertRaises(autoport.Refusal):
+            autoport.project_apply("fake",self.root,report,3,["unused"],100,10)
+        with self.assertRaises(autoport.Refusal):
+            autoport.project_apply("fake",self.root,autoport.project_candidates(self.root),3,[],100,10)
+
+
 if __name__ == "__main__":
     unittest.main()

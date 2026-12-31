@@ -71,14 +71,18 @@ enum Commands {
     /// Scan Python, typed TypeScript and ESM JavaScript functions and optionally stage a bounded batch of verified ports
     AutoPortProject {
         project_root: PathBuf,
-        #[arg(long)]
+        #[arg(long, conflicts_with="apply")]
         verify: bool,
+        #[arg(long, conflicts_with="verify")]
+        apply: bool,
         #[arg(long, default_value_t=10)]
         limit: usize,
         #[arg(long, default_value_t=100)]
         iterations: usize,
         #[arg(long, default_value_t=300)]
         timeout: u64,
+        #[arg(last=true)]
+        verify_cmd: Vec<String>,
     },
     /// Preview or transactionally apply all eligible functions in one source file
     AutoPortFile {
@@ -242,11 +246,13 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.cmd {
-        Commands::AutoPortProject { project_root, verify, limit, iterations, timeout } => {
+        Commands::AutoPortProject { project_root, verify, apply, limit, iterations, timeout, verify_cmd } => {
             let mut args = vec!["--project".into(), project_root.to_string_lossy().into_owned(),
                 "--limit".into(), limit.to_string(), "--iterations".into(), iterations.to_string(),
                 "--timeout".into(), timeout.to_string()];
             if verify { args.push("--verify".into()); }
+            if apply { args.push("--apply".into()); }
+            if !verify_cmd.is_empty() { args.push("--".into()); args.extend(verify_cmd); }
             let output = autoport_command(&args).map_err(anyhow::Error::msg)?;
             print!("{}", String::from_utf8_lossy(&output.stdout));
             eprint!("{}", String::from_utf8_lossy(&output.stderr));

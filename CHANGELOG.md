@@ -2,6 +2,10 @@
 
 ## Unreleased — deterministic automatic porting
 
+- P17: Project-wide opt-in guarded apply over complete eligible file groups,
+  with preflight checks, per-file transaction budgets, fail-fast reporting,
+  and consolidated rollback anchors across Python and JavaScript/Wasm.
+
 - P16: Add an atomic guarded file-level transaction for multiple eligible
   functions, shared original-source offsets and a single rollback anchor,
   with CLI/MCP preview, all-unit evidence rechecks and planner visibility.

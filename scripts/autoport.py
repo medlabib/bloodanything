@@ -1195,9 +1195,43 @@ def file_plan(root, relative, limit):
     return entries, refused, original
 
 
+def require_file_unlifted(root, relative):
+    """Do not stack a new file transaction on any active backup for that file."""
+    units = safe_path(root, ".blood-anything/units")
+    if not units.exists():
+        return
+    for directory in sorted(units.iterdir()):
+        if not directory.is_dir():
+            continue
+        backup = safe_path(root, directory.relative_to(root) / "lift-backup.json")
+        if backup.is_file():
+            payload = json.loads(backup.read_text(encoding="utf-8"))
+            require(payload.get("source_file") != relative,
+                    f"source has an active rollback backup at {backup.relative_to(root)}")
+
+
+def require_resumable(root, plan):
+    slug = plan["unit_slug"]
+    state = safe_path(root, f".blood-anything/units/{slug}")
+    package = safe_path(root, f"blood/{slug}")
+    if not state.exists() and not package.exists():
+        return
+    marker = safe_path(root, state.relative_to(root) / "autoport.json")
+    port = safe_path(root, package.relative_to(root) / "port.blood")
+    identity = {k: plan[k] for k in ("profile", "unit_id", "source_sha256", "generated_sha256")}
+    identity["schema_version"] = VERSION
+    require(marker.is_file() and json.loads(marker.read_text(encoding="utf-8")) == identity,
+            f"unit {slug} has manual, stale or partial migration state")
+    require(port.is_file() and sha(port.read_bytes()) == plan["generated_sha256"],
+            f"unit {slug} has a missing or edited generated port")
+
+
 def apply_file(binary, root, entries, original, verify_cmd, iterations, timeout):
     require(entries, "no eligible functions in file")
     require(verify_cmd and iterations >= 100, "file apply requires at least 100 fuzz iterations and a verification command")
+    require_file_unlifted(root, entries[0][0]["source_file"])
+    for plan, _ in entries:
+        require_resumable(root, plan)
     verified, guards = [], []
     for plan, fn in entries:
         slug = plan["unit_slug"]
@@ -1259,18 +1293,72 @@ def file_main(argv):
         return 1
 
 
+def project_apply(binary, root, report, limit, verify_cmd, iterations, timeout):
+    """Bounded, fail-fast sequence of complete file transactions, not global atomicity."""
+    require(not report["truncated"], "project scan truncated; apply requires a complete bounded inventory")
+    require(verify_cmd and iterations >= 100, "project apply requires at least 100 fuzz iterations and a verification command")
+    paths = sorted({c["source_file"] for c in report["candidates"] if c["status"] in ("eligible", "existing_state")})
+    selected, skipped, results = [], [], []
+    remaining = limit
+    for relative in paths:
+        try:
+            entries, refused, original = file_plan(root, relative, 100)
+            if not entries:
+                continue
+            if len(entries) > remaining:
+                skipped.append({"source_file": relative, "reason": "whole file exceeds remaining unit budget", "units": len(entries)})
+                continue
+            require_file_unlifted(root, relative)
+            for plan, _ in entries:
+                require_resumable(root, plan)
+            selected.append((relative, entries, refused, original))
+            remaining -= len(entries)
+        except (Refusal, OSError, ValueError, SyntaxError, KeyError) as exc:
+            skipped.append({"source_file": relative, "reason": str(exc)})
+    slugs = [p["unit_slug"] for _, entries, _, _ in selected for p, _ in entries]
+    require(len(slugs) == len(set(slugs)), "project autoport slug collision; rename colliding source paths or symbols")
+    failed = False
+    for relative, entries, refused, original in selected:
+        try:
+            require(project_file(root, relative).read_bytes() == original, "source changed since project preflight")
+            result = apply_file(binary, root, entries, original, verify_cmd, iterations, timeout)
+            results.append({"source_file": relative, "refused": refused, **result})
+        except (Refusal, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+            try:
+                changed = project_file(root, relative).read_bytes() != original
+            except (Refusal, OSError):
+                changed = True
+            results.append({"source_file": relative, "status": "failed", "reason": str(exc), "source_modified": changed})
+            failed = True
+            break
+    applied = [r for r in results if r["status"] == "applied"]
+    return {"status": "partial" if failed or skipped else "applied" if applied else "nothing_to_apply",
+            "results": results, "applied_files": len(applied), "applied_units": sum(len(r["unit_slugs"]) for r in applied),
+            "skipped_files": skipped, "unattempted_files": [r[0] for r in selected[len(results):]],
+            "rollback_anchors": [{"source_file":r["source_file"],"unit_slug":r["rollback_anchor"]} for r in applied],
+            "source_modified": any(r.get("source_modified") for r in results), "atomicity":"per_file"}
+
+
 def project_main(argv):
+    if "--" in argv:
+        i = argv.index("--")
+        verify_cmd, argv = argv[i+1:], argv[:i]
+    else:
+        verify_cmd = []
     p = argparse.ArgumentParser(description="Discover and stage supported automatic Python, TypeScript and JavaScript ports across a project")
     p.add_argument("--project", action="store_true", required=True)
     p.add_argument("project_root", type=Path)
     p.add_argument("--bin", default="blood-anything")
-    p.add_argument("--verify", action="store_true")
-    p.add_argument("--limit", type=int, default=10, help="maximum new supported units to verify (1–100)")
+    modes = p.add_mutually_exclusive_group()
+    modes.add_argument("--verify", action="store_true")
+    modes.add_argument("--apply", action="store_true")
+    p.add_argument("--limit", type=int, default=10, help="maximum supported units to verify or apply (1–100)")
     p.add_argument("--iterations", type=int, default=100)
     p.add_argument("--timeout", type=int, default=300)
     args = p.parse_args(argv)
     try:
         require(1 <= args.limit <= 100, "limit must be 1–100")
+        require(bool(verify_cmd) == args.apply, "project apply requires an explicit verification command after --")
         require(1 <= args.iterations <= 100_000 and args.timeout > 0, "invalid verification budget")
         root = args.project_root.resolve(strict=True)
         require(root.is_dir(), "project root is not a directory")
@@ -1278,7 +1366,17 @@ def project_main(argv):
         counts = {s:sum(c["status"] == s for c in report["candidates"])
                   for s in ("eligible", "refused", "existing_state")}
         report.update(status="preview", counts=counts, source_modified=False)
-        if args.verify:
+        if args.apply:
+            binary = shutil.which(args.bin) or (str(Path(args.bin).resolve()) if Path(args.bin).is_file() else None)
+            require(binary, "blood-anything CLI not found")
+            def locked_apply():
+                current = project_candidates(root)
+                returned = project_apply(Path(binary).resolve(), root, current, args.limit, verify_cmd, args.iterations, args.timeout)
+                current_counts = {s:sum(c["status"] == s for c in current["candidates"])
+                                  for s in ("eligible", "refused", "existing_state")}
+                return {**current, "counts": current_counts, **returned}
+            report.update(with_project_lock(root, locked_apply))
+        elif args.verify:
             binary = shutil.which(args.bin) or (str(Path(args.bin).resolve()) if Path(args.bin).is_file() else None)
             require(binary, "blood-anything CLI not found")
             results = with_project_lock(root, lambda: project_stage(Path(binary).resolve(), root, report,
