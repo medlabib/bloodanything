@@ -41,7 +41,7 @@
         "programmingLanguage": ["Rust", "Blood", "Python", "TypeScript", "Go"],
         "runtimePlatform": ["Linux x86_64", "WebAssembly (wasm32-unknown-unknown)"],
         "license": "https://opensource.org/licenses/MIT",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "dateModified": "2026-12-30",
         "author": {
           "@type": "Person",
@@ -57,7 +57,7 @@
         "operatingSystem": "Linux",
         "url": "https://medlabib.github.io/bloodanything/",
         "downloadUrl": "https://github.com/medlabib/bloodanything",
-        "softwareVersion": "0.1.0",
+        "softwareVersion": "0.2.0",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -89,7 +89,7 @@
             "name": "Does blood-anything include an MCP server for coding agents?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. It ships a stateless MCP 2.0 (2026-07-28) server over stdio and HTTP exposing doctor, analyze, record, bridge, audit, gate, fuzz, bench, lift, and cockpit tools, on-disk tasks, the Cockpit UI resource, and dynamic skills backed by live blood guide output."
+              "text": "Yes. It ships a stateless MCP 2.0 (2026-07-28) server over stdio and HTTP exposing doctor, analyze, plan, register, register_adapter, record, bridge, audit, gate, fuzz, bench, lift, rollback, and cockpit tools, on-disk tasks, the Cockpit UI resource, and dynamic skills backed by live blood guide output."
             }
           },
           {
@@ -528,6 +528,7 @@
           <li><a href="darkhttpd.html">darkhttpd</a></li>
           <li><a href="https://github.com/medlabib/bloodanything/blob/main/docs/cli-reference.md">CLI</a></li>
           <li><a href="https://github.com/medlabib/bloodanything/blob/main/docs/mcp-and-skills.md">MCP 2.0</a></li>
+          <li><a href="https://github.com/medlabib/bloodanything/releases">Releases</a></li>
           <li><a href="https://github.com/medlabib/bloodanything">GitHub</a></li>
         </ul>
       </nav>
@@ -544,7 +545,7 @@
           </div>
           <h1 id="main-heading" tabindex="-1">Incremental migration harness for the Blood language</h1>
           <p class="lead">
-            Port Python, TypeScript, JavaScript, and Go code to <a href="https://github.com/anomalyco/blood">Blood</a>
+            Migrate existing code incrementally to <a href="https://github.com/anomalyco/blood">Blood</a>
             one function or module at a time—locked by recorded fixtures, <code>provide {}</code> effect replay,
             a five-stage verifier, persistent-daemon fuzzing, and ABBA benchmarks.
           </p>
@@ -573,7 +574,7 @@
           <li><strong>audit</strong><span>Read-only fixture integrity and receipt freshness check.</span></li>
           <li><strong>gate</strong><span>5-stage verifier: digests, check/test, anti-cheat scan, replay, <code>verify.spec</code>.</span></li>
           <li><strong>fuzz / bench</strong><span>Persistent-daemon fuzzing, ShortLex shrinking, and ABBA linearity checks.</span></li>
-          <li><strong>lift</strong><span>Atomic swap of legacy callers with automatic rollback on test failure.</span></li>
+          <li><strong>lift</strong><span>Guarded Python/TS/JS source edits with verification and rollback.</span></li>
         </ol>
       </section>
 
@@ -737,7 +738,7 @@ $BIN lift examples/py-json-normalizer normalizer_py_normalize_record --dry-run</
         <div class="faq">
           <details name="faq">
             <summary>What languages can blood-anything port to Blood?</summary>
-            <p>Python (<code>ctypes</code> Native C ABI <code>cdylib</code>), Go (<code>cgo</code> Native C ABI <code>cdylib</code>), and TypeScript/JavaScript (zero-import <code>wasm32</code> Micro-Wasm), targeting Blood <code>v0.0.26</code>.</p>
+            <p>Python (<code>ctypes</code> Native C ABI <code>cdylib</code>), Go (<code>cgo</code> Native C ABI <code>cdylib</code>), and TypeScript/JavaScript (zero-import <code>wasm32</code> Micro-Wasm), targeting Blood <code>v0.0.26</code>. Explicit pure-function adapters also support C, C++, Rust, C#, and Go with manual integration.</p>
           </details>
           <details name="faq">
             <summary>How does the five-stage gate prevent broken or cheated ports?</summary>
@@ -745,7 +746,7 @@ $BIN lift examples/py-json-normalizer normalizer_py_normalize_record --dry-run</
           </details>
           <details name="faq">
             <summary>Does blood-anything include an MCP server for coding agents?</summary>
-            <p>Yes: <code>blood-anything mcp --stdio</code> or <code>--http 127.0.0.1:8787</code> exposes the stateless MCP <code>2026-07-28</code> server with <code>doctor</code>, <code>analyze</code>, <code>record</code>, <code>bridge</code>, <code>audit</code>, <code>gate</code>, <code>fuzz</code>, <code>bench</code>, <code>lift</code>, <code>cockpit</code>, on-disk tasks, the Cockpit UI, and live <code>blood guide</code> skills.</p>
+            <p>Yes: <code>blood-anything mcp --stdio</code> or <code>--http 127.0.0.1:8787</code> exposes the stateless MCP <code>2026-07-28</code> server with <code>doctor</code>, <code>analyze</code>, <code>plan</code>, <code>register</code>, <code>register_adapter</code>, <code>record</code>, <code>bridge</code>, <code>audit</code>, <code>gate</code>, <code>fuzz</code>, <code>bench</code>, <code>lift</code>, <code>rollback</code>, <code>cockpit</code>, on-disk tasks, the Cockpit UI, and live <code>blood guide</code> skills.</p>
           </details>
           <details name="faq">
             <summary>Is blood-anything written in Blood or Rust?</summary>

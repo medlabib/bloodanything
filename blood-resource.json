@@ -2,9 +2,9 @@
   "$schema": "https://raw.githubusercontent.com/hashgraph-online/awesome-blood/main/schema/blood-resource-v1.1.0.schema.json",
   "specVersion": "1.1.0",
   "name": "blood-anything",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "kind": "cli-tool",
-  "summary": "Deterministic incremental codebase migration harness in Rust for porting Python, TypeScript, JavaScript, and Go code to Blood via C ABI or WebAssembly bridges, with effect replay, fuzzing, a five-stage verifier, and an MCP 2.0 server.",
+  "summary": "Evidence-gated incremental migration to Blood with Python, TypeScript/JavaScript and Go source analysis, explicit pure native adapters for C, C++, Rust, C# and Go, differential fuzzing, scoped benchmarks and MCP tools.",
   "url": "https://github.com/medlabib/bloodanything",
   "repository": {
     "type": "git",
@@ -53,7 +53,7 @@
     }
   ],
   "usage": {
-    "summary": "Build the Rust release binary from source, run doctor to probe the local Blood toolchain, then record, bridge, gate, fuzz, benchmark, and lift one function or module at a time.",
+    "summary": "Build or download the host CLI, probe the Blood toolchain, plan, register, record, bridge, gate, fuzz, benchmark, and perform a guarded or manual cut-over.",
     "commands": [
       {
         "label": "Build release CLI",
@@ -72,7 +72,8 @@
   "safety": {
     "notes": [
       "Blood is pre-alpha and blood-anything is experimental; review generated FFI shims and verify behavior with gate and fuzz before replacing legacy callers.",
-      "The host harness is an 11-crate Rust workspace rather than a Blood package at the repository root."
+      "The host harness is an 11-crate Rust workspace rather than a Blood package at the repository root.",
+      "Automatic source lift is limited to eligible Python and TypeScript/JavaScript functions. Explicit native adapters require manual integration. Current evidence is not a proof of production safety."
     ]
   },
   "links": [
@@ -99,6 +100,11 @@
     {
       "label": "Source Repository",
       "url": "https://github.com/medlabib/bloodanything",
+      "kind": "source"
+    },
+    {
+      "label": "Host CLI releases",
+      "url": "https://github.com/medlabib/bloodanything/releases",
       "kind": "source"
     }
   ]

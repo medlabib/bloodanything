@@ -52,3 +52,14 @@ jobs:
           cp -a "examples/$EXAMPLE" "$RUNNER_TEMP/project"
           target/release/blood-anything gate "$RUNNER_TEMP/project" "$UNIT" --release --json
           target/release/blood-anything audit "$RUNNER_TEMP/project" "$UNIT" --json
+      - name: Reproduce native C CLI migration
+        if: matrix.example == 'py-json-normalizer'
+        run: python3 examples/tile-budget/verify.py --bin target/release/blood-anything
+      - name: Install pytest for integration checks
+        if: matrix.example == 'py-json-normalizer'
+        run: python3 -m pip install --break-system-packages pytest
+      - name: Run full MCP integration suite
+        if: matrix.example == 'py-json-normalizer'
+        env:
+          BLOOD_ANYTHING_BIN: ${{ github.workspace }}/target/release/blood-anything
+        run: python3 -m pytest -q tests/test_mcp_v2.py

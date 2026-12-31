@@ -659,7 +659,7 @@ impl McpServerState {
                     json!({
                         "resolve_drift": {
                             "type": "decision",
-                            "prompt": format!("{} Choose whether to re-record from updated legacy source or abort.", f.message),
+                            "prompt": format!("{} Choose whether to re-record from updated legacy source using explicit from_tests_cmd or inputs_jsonl, or abort.", f.message),
                             "options": ["re_record", "abort"]
                         }
                     })
@@ -787,8 +787,8 @@ impl McpServerState {
                 .get("resolve_drift")
                 .and_then(|v| v.as_str())
                 .unwrap_or("abort");
-            rec.input_requests = None;
             if decision == "abort" {
+                rec.input_requests = None;
                 rec.state = "cancelled".to_string();
                 if let Some(ref mut res) = rec.result {
                     res["resolvedDecision"] = json!(decision);
@@ -803,6 +803,26 @@ impl McpServerState {
                     .map(String::from);
                 if let Some(unit_slug) = slug {
                     let root_path = PathBuf::from(&rec.project_root);
+                    let cmd_vec = match responses.get("from_tests_cmd") {
+                        Some(Value::Array(a)) if !a.is_empty() && a.iter().all(|v| v.as_str().is_some_and(|s| !s.is_empty())) =>
+                            Some(a.iter().map(|v| v.as_str().unwrap().to_owned()).collect::<Vec<_>>()),
+                        Some(_) => return rpc_err(id, -32602, "from_tests_cmd must be a nonempty string array"),
+                        None => None,
+                    };
+                    let inputs_path = match responses.get("inputs_jsonl") {
+                        Some(Value::String(s)) if !s.is_empty() => {
+                            match (root_path.canonicalize(), root_path.join(s).canonicalize()) {
+                                (Ok(root), Ok(path)) if path.starts_with(&root) && path.is_file() => Some(path),
+                                _ => return rpc_err(id, -32602, "inputs_jsonl must be a file within project root"),
+                            }
+                        }
+                        Some(_) => return rpc_err(id, -32602, "inputs_jsonl must be a project-relative path"),
+                        None => None,
+                    };
+                    if cmd_vec.is_some() == inputs_path.is_some() {
+                        return rpc_err(id, -32602, "re_record requires exactly one of from_tests_cmd or inputs_jsonl; task remains input_required");
+                    }
+                    rec.input_requests = None;
                     let blood_ver = self
                         .toolchain
                         .as_ref()
@@ -812,8 +832,8 @@ impl McpServerState {
                         record_unit(RecordOptions {
                             project_root: &root_path,
                             unit_slug: &unit_slug,
-                            from_tests_cmd: None,
-                            inputs_jsonl: None,
+                            from_tests_cmd: cmd_vec.as_deref(),
+                            inputs_jsonl: inputs_path.as_deref(),
                             max_cases: 1000,
                             float_tolerance: None,
                             blood_version: &blood_ver,
@@ -837,17 +857,10 @@ impl McpServerState {
                         }
                     }
                 } else {
-                    rec.state = "completed".to_string();
-                    if let Some(ref mut res) = rec.result {
-                        res["resolvedDecision"] = json!("re_record");
-                        res["reRecorded"] = json!(false);
-                    }
+                    return rpc_err(id, -32602, "drift task has no unit slug");
                 }
             } else {
-                rec.state = "completed".to_string();
-                if let Some(ref mut res) = rec.result {
-                    res["resolvedDecision"] = json!(decision);
-                }
+                return rpc_err(id, -32602, "unknown drift resolution");
             }
             let _ = save_task(Path::new(&rec.project_root), &rec);
         }

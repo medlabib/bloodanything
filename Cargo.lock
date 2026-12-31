@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "blood-anything-analyzer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blood-anything-core",
  "regex",
@@ -202,7 +202,7 @@ dependencies = [
 
 [[package]]
 name = "blood-anything-bridge"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blood-anything-codegen",
  "blood-anything-core",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "blood-anything-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "blood-anything-analyzer",
@@ -232,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "blood-anything-codegen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blood-anything-core",
  "serde",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "blood-anything-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "hex",
@@ -253,7 +253,7 @@ dependencies = [
 
 [[package]]
 name = "blood-anything-fuzzer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blood-anything-core",
  "blood-anything-gate",
@@ -272,7 +272,7 @@ dependencies = [
 
 [[package]]
 name = "blood-anything-gate"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blood-anything-bridge",
  "blood-anything-codegen",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "blood-anything-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "blood-anything-analyzer",
@@ -309,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "blood-anything-recorder"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blood-anything-core",
  "regex",
@@ -321,14 +321,14 @@ dependencies = [
 
 [[package]]
 name = "blood-anything-syntax"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "blood-anything-toolchain"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blood-anything-core",
  "serde",

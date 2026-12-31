@@ -2,6 +2,8 @@
 
 > Deterministic incremental codebase migration harness in Rust for porting Python, TypeScript, JavaScript, and Go code to the Blood programming language (`anomalyco/blood`, `v0.0.26` tested) via Native C ABI (`cdylib`) and zero-import Micro-Wasm (`wasm32`) bridges, with `provide {}` effect replay, a five-stage verification gate, persistent-daemon fuzzing, ABBA benchmarking, and an MCP 2.0 (`2026-07-28`) server.
 
+The current v0.2.0 host harness adds a read-only migration plan, current evidence-bound receipts, guarded Python/TypeScript/JavaScript lift and rollback, and explicit pure-function JSONL oracle contracts for C, C++, Rust, C# and Go. These native adapters require manual source integration. Historical benchmark results below are not 0.2.0 remeasurements.
+
 Inspired by `erkamyaman/rust-anything`, `blood-anything` lets engineers and AI coding agents migrate a codebase to Blood one function or module at a time while keeping legacy callers working. The host referee is an 11-crate Rust (Edition 2024) workspace so Blood pre-alpha compiler changes stay isolated inside `crates/blood-syntax` and `crates/blood-codegen`.
 
 ## Primary Pages
@@ -16,11 +18,17 @@ Inspired by `erkamyaman/rust-anything`, `blood-anything` lets engineers and AI c
 
 - [README](https://github.com/medlabib/bloodanything/blob/main/README.md): Build steps, quickstart, examples, and benchmark summary.
 - [Architecture](https://github.com/medlabib/bloodanything/blob/main/docs/architecture.md): Crate layout, 5-stage gate, anti-cheat rules, ABI, and effect replay.
-- [CLI Reference](https://github.com/medlabib/bloodanything/blob/main/docs/cli-reference.md): Subcommands (`doctor`, `analyze`, `record`, `bridge`, `audit`, `gate`, `fuzz`, `bench`, `lift`, `mcp`) and flags.
+- [CLI Reference](https://github.com/medlabib/bloodanything/blob/main/docs/cli-reference.md): Subcommands (`doctor`, `analyze`, `plan`, `register`, `register-adapter`, `record`, `bridge`, `audit`, `gate`, `fuzz`, `bench`, `lift`, `rollback`, `mcp`) and flags.
 - [MCP 2.0 & Skills](https://github.com/medlabib/bloodanything/blob/main/docs/mcp-and-skills.md): Stateless MCP `2026-07-28` server over stdio/HTTP, tasks, Cockpit UI (`ui://blood-anything/cockpit`), and live `blood guide` skills.
 - [Resource Manifest](https://raw.githubusercontent.com/medlabib/bloodanything/main/blood-resource.json): `blood-resource-v1.1.0` metadata for Blood catalogs and registries.
 
+- [Native adapters](https://github.com/medlabib/bloodanything/blob/main/docs/native-adapters.md): explicit native contracts and manual integration.
+- [Release and onboarding](https://github.com/medlabib/bloodanything/blob/main/docs/releasing.md): install, checksums, client configuration.
+- [Changelog](https://github.com/medlabib/bloodanything/blob/main/CHANGELOG.md): P1–P8.
+
 ## Examples & Verified Ports
+
+- [tile-budget](https://github.com/medlabib/bloodanything/tree/main/examples/tile-budget): original C CLI with manually linked Blood native core; 12/12 recorded parity, 100 fuzz iterations, zero divergences, end-to-end CLI parity.
 
 - [py-json-normalizer](https://github.com/medlabib/bloodanything/tree/main/examples/py-json-normalizer): Python Native C ABI (`cdylib` + `ctypes`), `6/6` PASS, 5.50x faster (`11.0µs` vs `2.0µs` p50).
 - [ts-markdown-parser](https://github.com/medlabib/bloodanything/tree/main/examples/ts-markdown-parser): TypeScript Micro-Wasm (`wasm32`, `277 KB` raw / `100 KB` gzip), `4/4` PASS (`MemFs` + `Clock.Fixed`), 0.95x parity (`20.0µs` vs `21.0µs`).

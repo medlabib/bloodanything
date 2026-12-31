@@ -7,7 +7,7 @@ authors:
     website: "https://github.com/medlabib"
 repository-code: "https://github.com/medlabib/bloodanything"
 url: "https://medlabib.github.io/bloodanything/"
-abstract: "Deterministic incremental codebase migration harness in Rust for porting Python, TypeScript, JavaScript, and Go code to the Blood programming language via Native C ABI (cdylib) and zero-import Micro-Wasm (wasm32) bridges, with recorded effect replay, a five-stage verification gate, persistent-daemon fuzzing, ABBA benchmarking, and an MCP 2.0 server."
+abstract: "Deterministic incremental codebase migration harness in Rust for incremental migration of existing code to the Blood programming language using built-in Python/TypeScript/JavaScript/Go analysis and explicit native oracle contracts via Native C ABI (cdylib) and zero-import Micro-Wasm (wasm32) bridges, with recorded effect replay, a five-stage verification gate, persistent-daemon fuzzing, ABBA benchmarking, and an MCP 2.0 server."
 keywords:
   - blood
   - blood-lang
@@ -20,5 +20,4 @@ keywords:
   - mcp
   - webassembly
 license: MIT
-version: 0.1.0
-date-released: "2026-12-30"
+version: 0.2.0

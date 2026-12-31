@@ -15,12 +15,12 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/medlabib/bloodanything"
 readme = "README.md"
-description = "Deterministic incremental codebase migration harness for porting Python, TypeScript/JavaScript, and Go to Blood (Native C ABI & Micro-Wasm)"
+description = "Evidence-gated incremental migration to Blood with source analysis and explicit native adapter contracts"
 keywords = ["blood", "migration", "wasm", "ffi", "mcp"]
 categories = ["command-line-utilities", "development-tools", "compilers"]
 

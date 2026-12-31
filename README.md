@@ -5,7 +5,7 @@
 <h1 align="center">blood-anything</h1>
 
 <p align="center">
-  Incremental codebase migration harness for porting Python, TypeScript, JavaScript, and Go to <a href="https://github.com/anomalyco/blood">Blood</a>.
+  Evidence-gated incremental migration from existing codebases to <a href="https://github.com/anomalyco/blood">Blood</a>.
 </p>
 
 <p align="center">
@@ -19,6 +19,7 @@
 
 <p align="center">
   <a href="https://medlabib.github.io/bloodanything/">Live site</a> ·
+  <a href="https://github.com/medlabib/bloodanything/releases">Releases</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
@@ -33,7 +34,7 @@
 
 ---
 
-`blood-anything` lets you port a codebase to Blood one function or module at a time while keeping legacy callers working. The idea comes from `erkamyaman/rust-anything`. It records legacy inputs, outputs, errors, and effect traces, scaffolds Blood packages with SHA-256-locked FFI shims and `provide {}` harnesses, checks every port through a 5-stage verifier, fuzzes for edge-case drift, benchmarks CPU and RAM side by side, and swaps out legacy code only after a passing receipt exists.
+`blood-anything` lets you port a codebase to Blood one function or module at a time while keeping legacy callers working. The idea comes from `erkamyaman/rust-anything`. It records legacy inputs, outputs, errors, and effect traces, scaffolds Blood packages with SHA-256-locked FFI shims and `provide {}` harnesses, checks every port through a 5-stage verifier, fuzzes for edge-case drift, measures comparable latency with explicitly scoped reports, and supports guarded cut-over of eligible legacy functions only after a current passing receipt exists.
 
 ## What it does
 
@@ -41,7 +42,9 @@
 - Native C ABI bridge (`cdylib`) for Python (`ctypes` with `_FN_CACHE` and a thread-local output buffer) and Go (`cgo`). Both call `blood_thread_enter()` and check `blood_last_trap_code()`.
 - Micro-Wasm bridge (`wasm32-unknown-unknown --emit cdylib`) for TypeScript and JavaScript with zero imports, a reused scratch arena, and both `callBloodSync` and `callBlood` exports.
 - Generated `provide {}` effect harnesses. Recorded filesystem, clock, random, and env calls replay deterministically under `MemFs` and `Clock.Fixed`. Native production calls bind live `std.sys.SystemFs`, `Clock.Live`, `Random.Live`, and `SystemEnv`.
-- Read-only `audit` in CLI and MCP: checks recorded evidence and receipt freshness without a Blood installation.
+- Read-only `plan` and `audit` in CLI and MCP: inspect candidates, dependency hints, evidence and next steps without a Blood installation.
+- Manual JSONL oracle contracts for Rust, C, C++, C# and Go; verify and fuzz actual legacy behavior before manually integrating a generated native ABI.
+- Syntax-aware lift for eligible Python and TS/JS functions, with a mandatory verification command and conflict-aware rollback.
 - Five-stage `gate`: SHA-256 lockfile checks (including `port_spec_tests.blood`), `blood --json check` and `blood test`, token-based anti-cheat scans, 100% replay equality, and optional `verify.spec` model checking.
 - Stateless MCP 2.0 (`2026-07-28`) server with `server/discover`, on-disk tasks (`io.modelcontextprotocol/tasks`), the `ui://blood-anything/cockpit` UI, and `io.modelcontextprotocol/skills` backed by live `blood guide` output and SHA-256 manifests.
 - Lossless canonical JSON encoding that preserves IEEE-754 float bits (`-0.0 != +0.0`), `$bigint`, `$bytes`, `$float`, and `$undefined` across Python, Node, Rust, and Blood.
@@ -86,12 +89,14 @@ More detail is in [`docs/architecture.md`](docs/architecture.md).
 
 Explicit native JSONL adapters can migrate pure functions from Rust, C, C++, C#, and Go through the same recorder, gate and differential harness. See [native adapter contracts](docs/native-adapters.md); these are manual contracts, not automatic language frontends.
 
-## Build
+## Install and build
+
+Visit [Releases](https://github.com/medlabib/bloodanything/releases) for published host archives when available, or build from source. Verify downloaded archives against their matching `.sha256` file. Host packages do not bundle Blood; install a supported Blood compiler separately for compiler-dependent steps.
 
 ```sh
 git clone https://github.com/medlabib/bloodanything.git
 cd bloodanything
-cargo build --release --bin blood-anything
+cargo build --release --locked --bin blood-anything
 ```
 
 This outputs `./target/release/blood-anything`.
@@ -107,7 +112,11 @@ $BIN doctor
 # 2. Rank candidate functions (add --profile -- <cmd> to weight hot paths)
 $BIN analyze examples/py-json-normalizer
 
-# 3. Record deterministic cases and effect traces into manifest.lock
+# 3. Inspect the project and register the selected unit
+$BIN plan examples/py-json-normalizer
+$BIN register examples/py-json-normalizer normalizer_py_normalize_record
+
+# Record deterministic cases and effect traces into manifest.lock
 $BIN record examples/py-json-normalizer normalizer_py_normalize_record --from-tests -- pytest -q
 
 # 4. Scaffold the Blood package, locked ABI shim, and host wrapper
@@ -123,15 +132,17 @@ $BIN fuzz examples/py-json-normalizer normalizer_py_normalize_record --iteration
 # 7. Run an ABBA benchmark with a 10x linearity check
 $BIN bench examples/py-json-normalizer normalizer_py_normalize_record --iters 100 --samples 10
 
-# 8. Dry-run or swap out legacy callers (rolls back if the verify command fails)
+# 8. Dry-run first; real lift requires an explicit verify command
 $BIN lift examples/py-json-normalizer normalizer_py_normalize_record --dry-run
 ```
 
-An audit checks evidence integrity, not behavioral equivalence. A passing gate is still required before lift; receipts from earlier versions must be regenerated with the updated gate.
+A real lift requires `-- <command...>`; `rollback` restores the guarded backup without overwriting unrelated edits. Automatic lift is limited to eligible Python and TypeScript/JavaScript functions. An audit checks evidence integrity, not behavioral equivalence. A passing gate is still required before lift; receipts from earlier versions must be regenerated with the updated gate.
 
 Every flag is listed in [`docs/cli-reference.md`](docs/cli-reference.md).
 
 ## Benchmarks
+
+The tables below document earlier measured runs, not new 0.2.0 measurements. Comparison boundaries matter: IPC, FFI, and live/replayed effects are not equivalent in-process workloads. Current `bench` reports state their measurement scope and omit unmeasured resource metrics.
 
 Open [`docs/benchmarks.html`](docs/benchmarks.html) in a browser for the interactive Blood-themed chart dashboard (CPU, wall time, cold start, warm `serve` p50/p99, peak and steady RSS, page faults, binary footprint, and 10x scaling).
 
@@ -178,6 +189,7 @@ Ported the core static-serving path of [`emikulic/darkhttpd`](https://github.com
 
 | Example | Language | Target | Gate status | Tests |
 | --- | --- | --- | --- | --- |
+| [`examples/tile-budget/`](examples/tile-budget/) | C (explicit oracle contract) | Native C ABI, manual cut-over | `12/12` PASS; 100 fuzz iterations, zero divergences | `python3 examples/tile-budget/verify.py` |
 | [`examples/py-json-normalizer/`](examples/py-json-normalizer/) | Python | Native C ABI (`cdylib` + `ctypes`) | `6/6` PASS | `pytest -q` |
 | [`examples/ts-markdown-parser/`](examples/ts-markdown-parser/) | TypeScript | Micro-Wasm (`wasm32`, `277 KB` raw / `100 KB` gzip) | `4/4` PASS (`MemFs` + `Clock.Fixed`) | `node --experimental-strip-types --test parser.test.mjs` |
 | [`examples/go-rate-limiter/`](examples/go-rate-limiter/) | Go | Native C ABI (`cgo` + `verify.spec`) | `3/3` PASS (`verify.spec: proved`) | `go test ./...` |
@@ -199,7 +211,7 @@ Run the stateless MCP `2026-07-28` server over stdio or HTTP:
 ./target/release/blood-anything mcp --http 127.0.0.1:8787
 ```
 
-It exposes `doctor`, `analyze`, `record`, `bridge`, `audit`, `gate`, `fuzz`, `bench`, `lift`, and `cockpit`, plus `io.modelcontextprotocol/tasks`, `ui://blood-anything/cockpit`, and `io.modelcontextprotocol/skills` with live `blood guide` cards and SHA-256 manifests. See [`docs/mcp-and-skills.md`](docs/mcp-and-skills.md).
+It exposes `doctor`, `analyze`, `plan`, `register`, `register_adapter`, `record`, `bridge`, `audit`, `gate`, `fuzz`, `bench`, `lift`, `rollback`, and `cockpit`, plus `io.modelcontextprotocol/tasks`, `ui://blood-anything/cockpit`, and `io.modelcontextprotocol/skills` with live `blood guide` cards and SHA-256 manifests. See [`docs/mcp-and-skills.md`](docs/mcp-and-skills.md).
 
 ## Documentation
 
@@ -207,6 +219,9 @@ It exposes `doctor`, `analyze`, `record`, `bridge`, `audit`, `gate`, `fuzz`, `be
 - [`docs/darkhttpd.md`](https://medlabib.github.io/bloodanything/darkhttpd.html): porting `emikulic/darkhttpd` to Blood `v0.0.28` with loopback TCP benchmarks
 - [`docs/article.md`](https://medlabib.github.io/bloodanything/article.html): full write-up on porting `librespot` and PowerToys to Blood `v0.0.26`
 - [`docs/benchmarks.html`](https://medlabib.github.io/bloodanything/benchmarks.html): interactive Blood-themed D1-D5 benchmark graph dashboard
+- [Release and onboarding guide](docs/releasing.md): package verification, release automation, and agent setup
+- [Native adapter contracts](docs/native-adapters.md): pure functions and JSONL oracles
+- [Changelog](CHANGELOG.md): P1–P8 and compatibility notes
 - [`docs/architecture.md`](docs/architecture.md): crate layout, 5-stage gate, anti-cheat rules, ABI, and effect replay
 - [`docs/cli-reference.md`](docs/cli-reference.md): all CLI subcommands and flags
 - [`docs/mcp-and-skills.md`](docs/mcp-and-skills.md): MCP `2026-07-28` tools, tasks, Cockpit UI, and dynamic skills

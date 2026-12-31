@@ -65,3 +65,21 @@ A gate attempt revokes its previous receipt before checking evidence. Recording,
 - Fuzzing and shrinking reuse one `NativeBridge` and one JSONL stdin/stdout Python or Node `OracleDaemon`.
 - `bench` runs warmup, ABBA sampling, and the `10x` linearity check inside one process per runtime. On Wasm it seeds recorded effects via `*_call_replay`, or calls `callBloodSync` without `await` for pure units.
 - MCP startup loads `blood guide` topics in parallel via `std::thread::scope`, and synchronous tool calls run on `tokio::task::spawn_blocking`.
+
+## Planning, cut-over and experimental adapters
+
+The shared CLI and MCP plan is read-only: it displays registered and candidate
+units, dependency hints and evidence-bound next actions. Registration is
+explicit. The cockpit uses that projection rather than inferring success from
+historical counters.
+
+Python/native and TypeScript/JavaScript Wasm source lift is syntax-aware and
+limited to suitable top-level functions. Real lift requires a verification
+command, stores a recovery backup, and restores the prior source on failure.
+Rollback refuses to overwrite intervening edits. Native oracle integration for
+C, C++, Rust, C# and Go is manual; the adapter is not a general transpiler.
+
+A fuzz divergence revokes the current receipt even if no witness is retained.
+Benchmark reports carry their evidence fingerprint and measurement scope;
+the external oracle's JSONL IPC and the Blood bridge are different boundaries.
+Unmeasured resource metrics are not estimated.

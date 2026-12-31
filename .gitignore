@@ -23,3 +23,5 @@ examples/darkhttpd-blood/rust_server/darkhttpd-rust-parity
 examples/darkhttpd-blood/www/
 
 **/.blood-anything/units/*/lift-backup.json
+
+dist/

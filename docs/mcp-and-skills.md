@@ -49,7 +49,7 @@ Tool execution runs on `tokio::task::spawn_blocking` so compiler and test subpro
 
 When `gate` hits `E_SOURCE_DRIFT` in task mode, the task enters `input_required` with a `resolve_drift` choice (`["re_record", "abort"]`):
 
-- `{"resolve_drift": "re_record"}` calls `record_unit` on the updated source file and marks the task complete.
+- `{"resolve_drift":"re_record","inputs_jsonl":"inputs.jsonl"}` (or supply a trusted `from_tests_cmd` string array instead) explicitly re-records the updated source. Missing input returns an error and leaves the task paused. Completion means recording succeeded, not that gate passed; refresh generated tests and re-run gate before cut-over.
 - `{"resolve_drift": "abort"}` marks the task `cancelled`.
 
 ## Dynamic skills and `blood guide`
@@ -69,3 +69,12 @@ Missing tasks, resources, or skills return JSON-RPC error `-32602` (SEP-2164).
 cargo build --bin blood-anything
 pytest -q tests/test_mcp_v2.py
 ```
+
+## Recommended agent workflow
+
+Use plan and audit before proposing a change. Register only the selected
+candidate, record actual legacy behavior, bridge, implement the port, gate,
+and fuzz. Check current receipt status again before proposing cut-over.
+Benchmark reports describe measurement scope rather than a universal speedup.
+Real lift needs an explicit verification command; unsupported native source
+integration must remain manual. See the [onboarding guide](releasing.md).

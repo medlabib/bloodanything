@@ -114,7 +114,9 @@ def test_stdio_discover_skills_and_cockpit_with_live_blood_guide():
         assert "project_root" in t["inputSchema"]["required"]
 
 
-def test_http_stateless_tasks_extension_end_to_end():
+def test_http_stateless_tasks_extension_end_to_end(tmp_path):
+    project = tmp_path / "project"
+    shutil.copytree(PYEX, project)
     port = 18789
     proc = subprocess.Popen(
         [BIN, "mcp", "--http", f"127.0.0.1:{port}"],
@@ -155,7 +157,7 @@ def test_http_stateless_tasks_extension_end_to_end():
                     "_meta": META_2026,
                     "name": "gate",
                     "arguments": {
-                        "project_root": PYEX,
+                        "project_root": str(project),
                         "unit_slug": "normalizer_py_normalize_record",
                     },
                 },
@@ -263,7 +265,22 @@ def test_http_tasks_input_required_and_update():
         assert paused is not None, "expected gate task to pause in input_required on source drift"
         assert "resolve_drift" in paused["inputRequests"]
 
-        # Resume with tasks/update
+        # A bare re-record decision cannot create valid evidence.
+        incomplete = post({
+            "jsonrpc": "2.0", "id": 40, "method": "tasks/update",
+            "params": {"_meta": META_2026, "taskId": task_id,
+                       "project_root": str(proj),
+                       "inputResponses": {"resolve_drift": "re_record"}}
+        })
+        assert incomplete["error"]["code"] == -32602
+        still_paused = post({
+            "jsonrpc": "2.0", "id": 41, "method": "tasks/get",
+            "params": {"_meta": META_2026, "taskId": task_id, "project_root": str(proj)}
+        })["result"]
+        assert still_paused["state"] == "input_required"
+        inputs = proj / "re_record_inputs.jsonl"
+        inputs.write_text(json.dumps({"fn": "normalize_record", "args": ['{"user":"Ada"}']}) + "\n")
+        # Resume with an explicit new evidence source.
         post(
             {
                 "jsonrpc": "2.0",
@@ -273,7 +290,7 @@ def test_http_tasks_input_required_and_update():
                     "_meta": META_2026,
                     "taskId": task_id,
                     "project_root": str(proj),
-                    "inputResponses": {"resolve_drift": "re_record"},
+                    "inputResponses": {"resolve_drift": "re_record", "inputs_jsonl": inputs.name},
                 },
             }
         )
@@ -285,8 +302,10 @@ def test_http_tasks_input_required_and_update():
                 "params": {"_meta": META_2026, "taskId": task_id, "project_root": str(proj)},
             }
         )["result"]
-        assert done["state"] == "completed"
+        assert done["state"] == "completed", done
         assert done["result"]["resolvedDecision"] == "re_record"
+        assert done["result"]["casesRecorded"] == 1
+        assert not json.loads(subprocess.run([BIN, "audit", str(proj), "normalizer_py_normalize_record", "--json"], text=True, capture_output=True).stdout)["receipt_current"]
     finally:
         proc.terminate()
         proc.wait(timeout=5)

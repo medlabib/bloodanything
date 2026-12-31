@@ -30,4 +30,4 @@ jobs:
       - name: Install test runner
         run: python -m pip install pytest
       - name: Test offline audit through CLI and MCP
-        run: python -m pytest -q tests/test_mcp_v2.py -k "offline_audit or adapter_protocol"
+        run: python -m pytest -q tests/test_mcp_v2.py -k "offline_audit or adapter_protocol or offline_cockpit"
