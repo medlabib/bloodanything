@@ -39,7 +39,7 @@
 ## Automatic porting (experimental)
 
 The deterministic Python frontend can automatically preview, generate, record,
-verify and fuzz eligible pure integer functions, with opt-in guarded cut-over.
+verify and fuzz eligible pure integer-input functions with integer or boolean results, with opt-in guarded cut-over.
 It does not translate unsupported constructs or claim arbitrary Python coverage.
 
 ```sh

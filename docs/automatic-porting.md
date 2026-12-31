@@ -48,13 +48,13 @@ same scan/batch through `auto_port_project` (`project_root`, `verify`, `limit`,
 ## Supported profile: python-int32-v1
 
 - A unique public, synchronous top-level Python definition, with one to six
-  positional parameters annotated `int` and an `int` return annotation.
+  positional parameters annotated `int` and an `int` or `bool` return annotation.
 - Pure integer constants, immutable local assignments, explicit comparisons,
-  boolean combinations of comparisons, conditionals and integer returns.
+  boolean combinations of comparisons, conditionals, conditional expressions in returns, and integer or boolean returns.
 - Addition, subtraction, multiplication and unary integer signs only when
   interval analysis proves that **every intermediate** fits signed i64.
   Floor division is allowed only with a proven nonnegative numerator and
-  positive divisor. Python's arbitrary-precision and negative floor semantics
+  positive divisor. Simple comparisons on early-return branches refine operand ranges, so guarded divisions can also be translated. Python's arbitrary-precision and negative floor semantics
   are not silently converted into wrapping arithmetic or truncating division.
 - Inputs are exact Python ints in the signed 32-bit range. Range analysis
   includes a one-integer halo for the differential fuzzer's existing mutation.

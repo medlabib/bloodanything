@@ -66,6 +66,67 @@ class Translator:
         self.fn = fn
         self.local_counter = 0
         self.nodes = 0
+        self.result_type = "i64"
+
+    def refine(self, node, env, truth):
+        """Narrow simple comparisons against integer constants on a branch."""
+        env = env.copy()
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            return self.refine(node.operand, env, not truth)
+        if isinstance(node, ast.BoolOp):
+            if isinstance(node.op, ast.And) and truth or isinstance(node.op, ast.Or) and not truth:
+                for value in node.values:
+                    env = self.refine(value, env, truth)
+            return env
+        if not isinstance(node, ast.Compare):
+            return env
+        if len(node.ops) != 1:
+            if truth:
+                items = [node.left, *node.comparators]
+                for a, operator, b in zip(items, node.ops, items[1:]):
+                    env = self.refine(ast.Compare(left=a, ops=[operator], comparators=[b]), env, True)
+            return env
+        a, b = node.left, node.comparators[0]
+        op = type(node.ops[0])
+        reverse = {ast.Lt: ast.Gt, ast.LtE: ast.GtE, ast.Gt: ast.Lt, ast.GtE: ast.LtE, ast.Eq:ast.Eq, ast.NotEq:ast.NotEq}
+        if not isinstance(a, ast.Name) and isinstance(b, ast.Name) and op in reverse:
+            a, b, op = b, a, reverse[op]
+        if isinstance(b, ast.Constant) and type(b.value) is int:
+            value = b.value
+        elif (isinstance(b, ast.UnaryOp) and isinstance(b.op, ast.USub)
+              and isinstance(b.operand, ast.Constant) and type(b.operand.value) is int):
+            value = -b.operand.value
+        else:
+            return env
+        if not isinstance(a, ast.Name) or a.id not in env or env[a.id][1] is None:
+            return env
+        if not truth:
+            op = {ast.Lt:ast.GtE, ast.LtE:ast.Gt, ast.Gt:ast.LtE, ast.GtE:ast.Lt,
+                  ast.Eq:ast.NotEq, ast.NotEq:ast.Eq}.get(op)
+        code, (lo, hi) = env[a.id]
+        if op is ast.Lt: hi = min(hi, value - 1)
+        elif op is ast.LtE: hi = min(hi, value)
+        elif op is ast.Gt: lo = max(lo, value + 1)
+        elif op is ast.GtE: lo = max(lo, value)
+        elif op is ast.Eq: lo, hi = max(lo, value), min(hi, value)
+        # Not-equal exclusions and empty paths are conservatively left broad.
+        if lo <= hi:
+            env[a.id] = (code, (lo, hi))
+        return env
+
+    def return_lines(self, node, env, depth):
+        indent = "    " * depth
+        if isinstance(node, ast.IfExp):
+            cond, bounds = self.expr(node.test, env)
+            if bounds is not None:
+                fail(node, "conditional return needs an explicit boolean condition")
+            yes = self.return_lines(node.body, self.refine(node.test, env, True), depth + 1)
+            no = self.return_lines(node.orelse, self.refine(node.test, env, False), depth + 1)
+            return [f"{indent}if {cond} {{", *yes, f"{indent}}} else {{", *no, f"{indent}}}"]
+        code, bounds = self.expr(node, env)
+        if (bounds is None) != (self.result_type == "bool"):
+            fail(node, f"return expression does not match {self.result_type} annotation")
+        return [f"{indent}return {code}"]
 
     def expr(self, node, env):
         self.nodes += 1
@@ -136,10 +197,7 @@ class Translator:
             if isinstance(node, ast.Return):
                 if node.value is None:
                     fail(node, "implicit None return")
-                code, bounds = self.expr(node.value, env)
-                if bounds is None:
-                    fail(node, "expected int return, got bool")
-                output.append(f"{indent}return {code}")
+                output.extend(self.return_lines(node.value, env, depth))
                 terminal = True
             elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
                 name = node.targets[0].id
@@ -154,13 +212,22 @@ class Translator:
                 condition, bounds = self.expr(node.test, env)
                 if bounds is not None:
                     fail(node, "condition must be an explicit boolean comparison")
-                yes, yes_returns = self.statements(node.body, env.copy(), depth + 1)
+                yes_env = self.refine(node.test, env, True)
+                no_env = self.refine(node.test, env, False)
+                yes, yes_returns = self.statements(node.body, yes_env.copy(), depth + 1)
                 output.extend([f"{indent}if {condition} {{", *yes, f"{indent}}}"])
+                no_returns = False
                 if node.orelse:
-                    no, no_returns = self.statements(node.orelse, env.copy(), depth + 1)
+                    no, no_returns = self.statements(node.orelse, no_env.copy(), depth + 1)
                     output[-1] += " else {"
                     output.extend([*no, f"{indent}}}"])
-                    terminal = yes_returns and no_returns
+                terminal = yes_returns and no_returns
+                # After an early return only the opposite branch can reach
+                # later statements. Branch-local bindings do not escape.
+                if yes_returns and not no_returns:
+                    env = no_env
+                elif no_returns and not yes_returns:
+                    env = yes_env
             else:
                 fail(node, f"unsupported statement {type(node).__name__}")
         return output, terminal
@@ -175,8 +242,9 @@ class Translator:
             fail(fn, f"expected 1–{MAX_PARAMS} positional integer parameters")
         if not all(isinstance(a.annotation, ast.Name) and a.annotation.id == "int" for a in args.args):
             fail(fn, "all parameters must be annotated int")
-        if not isinstance(fn.returns, ast.Name) or fn.returns.id != "int":
-            fail(fn, "return must be annotated int")
+        if not isinstance(fn.returns, ast.Name) or fn.returns.id not in ("int", "bool"):
+            fail(fn, "return must be annotated int or bool")
+        self.result_type = "bool" if fn.returns.id == "bool" else "i64"
         has_doc = ast.get_docstring(fn, clean=False) is not None
         body = fn.body[1:] if has_doc else fn.body
         if has_doc and body and body[0].lineno <= fn.body[0].end_lineno:
@@ -188,7 +256,7 @@ class Translator:
         if not terminal:
             fail(fn, "not all paths return an integer")
         signature = ", ".join(f"ba_arg_{i}: i64" for i in range(len(args.args)))
-        return f"fn ba_core({signature}) -> i64 {{\n" + "\n".join(lines) + "\n}\n"
+        return f"fn ba_core({signature}) -> {self.result_type} {{\n" + "\n".join(lines) + "\n}\n"
 
 
 def project_file(root, relative):
@@ -224,7 +292,7 @@ def slug_for(unit_id):
     return slug
 
 
-def port_source(slug, symbol, count, core):
+def port_source(slug, symbol, count, core, return_type):
     # JSON decoding and encoding mirror the existing native C tile-budget showcase.
     error = 'fail PortError { error_type: "ArgumentError", message: "integer arguments required" }'
     lines = [
@@ -245,8 +313,11 @@ def port_source(slug, symbol, count, core):
             f"    if ba_arg_{i} < {PROOF_MIN}i64 || ba_arg_{i} > {PROOF_MAX}i64 {{", f"        {error}", "    }"
         ]
     invocation = ", ".join(f"ba_arg_{i}" for i in range(count))
-    lines += ["    let out = std.bytes.Bytes.new()", f"    out.push_i64(ba_core({invocation}))",
-              '    out.to_str() ?? ""', "}", ""]
+    if return_type == "bool":
+        lines += [f"    if ba_core({invocation}) {{", '        return "true"', "    }", '    "false"', "}", ""]
+    else:
+        lines += ["    let out = std.bytes.Bytes.new()", f"    out.push_i64(ba_core({invocation}))",
+                  '    out.to_str() ?? ""', "}", ""]
     return "\n".join(lines)
 
 
@@ -273,15 +344,16 @@ def inspect(root, source, symbol):
                or (isinstance(n, ast.alias) and (n.asname or n.name.split(".")[0]) in (symbol, "*"))
                for n in ast.walk(stmt)):
             raise Refusal("symbol may be rebound outside its declaration")
-    core = Translator(fn).lower()
+    translator = Translator(fn)
+    core = translator.lower()
     relative = file.relative_to(root).as_posix()
     unit_id = f"{relative}::{symbol}"
     slug = slug_for(unit_id)
     params = [a.arg for a in fn.args.args]
-    port = port_source(slug, symbol, len(params), core)
+    port = port_source(slug, symbol, len(params), core, translator.result_type)
     return ({"supported": True, "profile": PROFILE, "unit_id": unit_id, "unit_slug": slug,
              "source_file": relative, "source_sha256": sha(data), "symbol": symbol,
-             "parameters": params, "domain": {"min": MIN_INPUT, "max": MAX_INPUT},
+             "parameters": params, "return_type": translator.result_type, "domain": {"min": MIN_INPUT, "max": MAX_INPUT},
              "generated_sha256": sha(port.encode()), "generated_port": port,
              "outside_domain": "legacy fallback after guarded apply",
              "proof_scope": "range analysis of supported integer expressions; not formal functional equivalence"},
@@ -459,7 +531,7 @@ def execute(binary, root, plan, fn, original, *, apply=False, verify_cmd=(), ite
             "registered unit does not match the pure static plan")
     signature = cfg["functions"][0]
     require(signature["name"] == plan["symbol"] and [p["name"] for p in signature["params"]] == plan["parameters"]
-            and all(p["blood_type"] == "i64" for p in signature["params"]) and signature["return_blood_type"] == "i64",
+            and all(p["blood_type"] == "i64" for p in signature["params"]) and signature["return_blood_type"] == plan["return_type"],
             "recording signature differs from translated signature")
     rows = input_rows(plan["symbol"], len(plan["parameters"]))
     inputs = state / "autoport-inputs.jsonl"

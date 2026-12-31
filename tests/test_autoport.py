@@ -66,6 +66,24 @@ class AutoPortTests(unittest.TestCase):
                 with self.assertRaises(autoport.Refusal):
                     self.plan()
 
+    def test_boolean_result_and_ternary(self):
+        self.file.write_text("def weighted(x: int, y: int) -> bool:\n    return x >= 0 and x <= y if y > 0 else False\n")
+        plan, _, _ = self.plan()
+        self.assertEqual(plan["return_type"], "bool")
+        self.assertIn("-> bool", plan["generated_port"])
+        self.assertIn('return "true"', plan["generated_port"])
+        self.assertIn("else {", plan["generated_port"])
+
+    def test_branch_refinement_proves_safe_division(self):
+        self.file.write_text("def weighted(x: int, y: int) -> int:\n    if x < 0 or y <= 0:\n        return -1\n    return x // y\n")
+        plan, _, _ = self.plan()
+        self.assertIn("ba_arg_0 / ba_arg_1", plan["generated_port"])
+        self.file.write_text("def weighted(x: int, y: int) -> int:\n    if x < 0 and y <= 0:\n        return -1\n    return x // y\n")
+        with self.assertRaises(autoport.Refusal):
+            self.plan()
+        self.file.write_text("def weighted(x: int, y: int) -> int:\n    return x // y if x >= 0 and y > 0 else -1\n")
+        self.assertTrue(self.plan()[0]["supported"])
+
     def test_preview_does_not_import_module(self):
         self.file.write_text("raise RuntimeError('not imported during preview')\n" + SOURCE)
         self.assertTrue(self.plan()[0]["supported"])
@@ -135,7 +153,7 @@ class AutoPortTests(unittest.TestCase):
             if step == "register":
                 return {"slug":slug,"unit_id":plan["unit_id"],"source_file":plan["source_file"],
                         "lang":"python","target":"native","is_stateful":False,"detected_effects":[],
-                        "functions":[{"name":plan["symbol"],"return_blood_type":"i64",
+                        "functions":[{"name":plan["symbol"],"return_blood_type":plan["return_type"],
                         "params":[{"name":p,"blood_type":"i64"} for p in plan["parameters"]]}]}
             if step == "record": return {"cases_recorded":len(rows),"effects_recorded":0}
             if step == "bridge":

@@ -67,8 +67,13 @@ jobs:
         if: matrix.example == 'py-json-normalizer'
         run: |
           cp -a examples/autoport-int "$RUNNER_TEMP/autoport"
-          target/release/blood-anything auto-port-project "$RUNNER_TEMP/autoport" --verify --limit 1
+          target/release/blood-anything auto-port-project "$RUNNER_TEMP/autoport" --verify --limit 4 > "$RUNNER_TEMP/autoport-report.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(json.dumps(r["results"], indent=2)); assert r["verified"] == 4 and r["failed"] == 0' "$RUNNER_TEMP/autoport-report.json"
           cmp "$RUNNER_TEMP/autoport/math_core.py" examples/autoport-int/math_core.py
+          cmp "$RUNNER_TEMP/autoport/predicates.py" examples/autoport-int/predicates.py
           target/release/blood-anything auto-port "$RUNNER_TEMP/autoport" math_core.py weighted_score --apply --resume --iterations 100 -- python3 check.py
           target/release/blood-anything rollback "$RUNNER_TEMP/autoport" math_core_py_weighted_score
           cmp "$RUNNER_TEMP/autoport/math_core.py" examples/autoport-int/math_core.py
+          target/release/blood-anything auto-port "$RUNNER_TEMP/autoport" predicates.py is_valid --apply --resume --iterations 100 -- python3 check.py
+          target/release/blood-anything rollback "$RUNNER_TEMP/autoport" predicates_py_is_valid
+          cmp "$RUNNER_TEMP/autoport/predicates.py" examples/autoport-int/predicates.py
