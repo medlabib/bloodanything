@@ -174,7 +174,7 @@ pub fn run_lift(root: &Path, slug: &str, verify_cmd: Option<&[String]>, dry_run:
     // retain the original body outside it. Generic lift removes that guard.
     let autoport_marker = unit_dir(root, slug).join("autoport.json");
     let autoport_header = fs::read_to_string(blood_anything_core::blood_pkg_dir(root, slug).join("port.blood"))
-        .is_ok_and(|s| s.starts_with("// Deterministically lowered from Python source;") || s.starts_with("// Deterministically lowered from TypeScript source;") || s.starts_with("// Deterministically lowered from JavaScript source;"));
+        .is_ok_and(|s| s.starts_with("// Deterministically lowered from Python source;") || s.starts_with("// Deterministically lowered from TypeScript source;") || s.starts_with("// Deterministically lowered from JavaScript source;") || ["Go","C","C++","Rust","C#"].iter().any(|label|s.starts_with(&format!("// Deterministically lowered from {label} source;"))));
     if autoport_marker.exists() || autoport_header {
         return Err(fail("automatic ports require guarded auto-port --apply --resume with a verification command; generic lift would remove the input-domain fallback"));
     }

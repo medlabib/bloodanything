@@ -1,4 +1,4 @@
-"""Conservative deterministic Python/TypeScript/JavaScript-to-Blood autoport, with evidence-gated cut-over.
+"""Conservative deterministic scalar-to-Blood autoport, with evidence-gated verification and supported cut-over.
 
 The compiler accepts only an explicitly typed, side-effect-free integer subset.
 It never imports the source during preview. Verification executes trusted legacy
@@ -643,13 +643,263 @@ class TypedScriptTranslator(Translator):
         return f"fn ba_core({signature}) -> {self.result_type} {{\n" + "\n".join(lines) + "\n}\n"
 
 
+NATIVE_EXTENSIONS = {".go":"go", ".c":"c", ".cpp":"cpp", ".cc":"cpp", ".cxx":"cpp", ".rs":"rust", ".cs":"csharp"}
+NATIVE_PROFILES = {lang: f"{lang}-int32-v1" for lang in set(NATIVE_EXTENSIONS.values())}
+NATIVE_LABELS = {"go":"Go","c":"C","cpp":"C++","rust":"Rust","csharp":"C#"}
+NATIVE_TOKEN = re.compile(r"\s+|//[^\r\n]*|/\*[\s\S]*?\*/|==|!=|<=|>=|&&|\|\||->|:=|\+\+|--|[A-Za-z_][A-Za-z0-9_]*|[0-9]+(?:i64|LL|ll|L|l)?|[{}():;,=+*!<>-]")
+NATIVE_RESERVED = TS_RESERVED | set("""bool int64 int64_t i64 long _Bool int uint void func fn var
+    pub match crate self Self mod use unsafe move mut ref trait impl struct enum union extern
+    static signed unsigned double float char short typedef sizeof volatile register auto
+    goto defer chan select fallthrough range map interface package namespace class using
+    checked unchecked lock base event delegate operator params readonly out in internal
+    decimal ulong uint ushort byte sbyte object true false""".split())
+
+
+class NativeScalarParser(TypedScriptParser):
+    """Closed source module grammar. No preprocessing other than approved standard headers."""
+    def __init__(self, source, lang):
+        self.lang = lang
+        self.container = None
+        if not source.isascii() or any(ord(c)<32 and c not in "\t\r\n" for c in source):
+            raise Refusal("native integer profile requires ASCII source")
+        if lang in ("c","cpp"):
+            if "\\" in source or "??" in source:
+                raise Refusal("C/C++ line splicing and trigraphs are not modeled")
+            # Preserve line and character offsets; reject every other directive.
+            lines = source.splitlines(keepends=True)
+            for i,line in enumerate(lines):
+                if line.lstrip().startswith("#"):
+                    if not re.fullmatch(r"[ \t]*#[ \t]*include[ \t]*<(?:stdint\.h|stdbool\.h)>[ \t]*(?:\r?\n)?",line):
+                        raise Refusal("only stdint.h and stdbool.h includes are modeled")
+                    lines[i] = "".join(c if c in "\r\n" else " " for c in line)
+            source = "".join(lines)
+        self.tokens = []
+        i,line=0,1
+        while i<len(source):
+            match=NATIVE_TOKEN.match(source,i)
+            if not match:
+                raise Refusal(f"line {line}: unsupported {lang} token")
+            token=match.group()
+            if not (token.isspace() or token.startswith(("//","/*"))):
+                self.tokens.append((token,i,line))
+                if len(self.tokens)>16000:
+                    raise Refusal("native token budget exceeded")
+            line+=token.count("\n")+token.count("\r")-token.count("\r\n")
+            i=match.end()
+        self.tokens.append(("<eof>",len(source),line))
+        self.i=0
+        self.names=set()
+
+    def name(self):
+        token,_,_=self.take()
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*",token) or token in NATIVE_RESERVED:
+            self.error("expected a non-reserved ASCII identifier")
+        return token
+
+    def expression(self,min_precedence=0):
+        token,_,line=self.take()
+        if token=="(":
+            left=self.expression()
+            self.take(")")
+        elif token in ("!","-","+"):
+            operand=self.expression(7)
+            cls={"!":ast.Not,"-":ast.USub,"+":ast.UAdd}[token]
+            left=ast.UnaryOp(op=cls(),operand=operand,lineno=line)
+            left.native_bits=None if token=="!" else getattr(operand,"native_bits",64)
+        elif token in ("true","false"):
+            left=ast.Constant(value=token=="true",lineno=line)
+            left.native_bits=None
+        elif (m:=re.fullmatch(r"([0-9]+)(i64|LL|ll|L|l)?",token)):
+            digits,suffix=m.groups()
+            if len(digits)>19 or (len(digits)>1 and digits.startswith("0")):
+                self.error("only unpadded decimal integers are supported")
+            allowed={"go":(None,),"rust":(None,"i64"),"c":(None,"LL","ll"),"cpp":(None,"LL","ll"),"csharp":(None,"L","l")}
+            if suffix not in allowed[self.lang]:
+                self.error("integer suffix does not denote a modeled signed 64-bit literal")
+            value=int(digits)
+            narrow=self.lang!="go" and suffix is None
+            if value > (2**31-1 if narrow else MAX_I64):
+                self.error("literal exceeds its modeled signed width; use an explicit 64-bit suffix where supported")
+            left=ast.Constant(value=value,lineno=line)
+            left.native_bits=32 if narrow else 64
+        elif re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*",token) and token not in NATIVE_RESERVED:
+            left=ast.Name(id=token,ctx=ast.Load(),lineno=line)
+            left.native_bits=64
+        else:
+            self.error("unsupported native expression")
+        ops={"||":(1,ast.Or),"&&":(2,ast.And),"==":(3,ast.Eq),"!=":(3,ast.NotEq),
+             "<":(4,ast.Lt),">":(4,ast.Gt),"<=":(4,ast.LtE),">=":(4,ast.GtE),
+             "+":(5,ast.Add),"-":(5,ast.Sub),"*":(6,ast.Mult)}
+        while self.peek() in ops and ops[self.peek()][0]>=min_precedence:
+            operator,_,line=self.take()
+            precedence,kind=ops[operator]
+            right=self.expression(precedence+1)
+            if issubclass(kind,ast.cmpop):
+                left=ast.Compare(left=left,ops=[kind()],comparators=[right],lineno=line)
+                left.native_bits=None
+            elif issubclass(kind,ast.boolop):
+                left=ast.BoolOp(op=kind(),values=[left,right],lineno=line)
+                left.native_bits=None
+            else:
+                bits=max(getattr(left,"native_bits",64) or 64,getattr(right,"native_bits",64) or 64)
+                left=ast.BinOp(left=left,op=kind(),right=right,lineno=line)
+                left.native_bits=bits
+        return left
+
+    def end_statement(self):
+        if self.accept(";"):
+            return
+        if self.lang=="go" and (self.peek()=="}" or self.tokens[self.i][2]>self.tokens[self.i-1][2]):
+            return
+        self.error("expected statement terminator")
+
+    def block(self):
+        _,offset,_=self.take("{")
+        body=[]
+        while self.peek()!="}":
+            token,_,line=self.take()
+            if token=="return":
+                if self.lang=="go" and self.tokens[self.i][2]!=line:
+                    self.error("Go return expression must start on the same line")
+                value=self.expression()
+                self.end_statement()
+                body.append(ast.Return(value=value,lineno=line))
+            elif token=="if":
+                if self.lang in ("c","cpp","csharp"):
+                    self.take("(")
+                    condition=self.expression()
+                    self.take(")")
+                else:
+                    condition=self.expression()
+                yes,_,_=self.block()
+                no=self.block()[0] if self.accept("else") else []
+                body.append(ast.If(test=condition,body=yes,orelse=no,lineno=line))
+            else:
+                self.error(f"unsupported native statement {token}")
+        _,_,end=self.take("}")
+        if not body:
+            self.error("empty blocks are unsupported")
+        return body,offset+1,end
+
+    def functions(self):
+        lang=self.lang
+        if lang=="go":
+            self.take("package")
+            self.container=self.name()
+            self.end_statement()
+        elif lang=="csharp":
+            self.take("public")
+            self.take("static")
+            self.take("class")
+            self.container=self.name()
+            self.take("{")
+        funcs=[]
+        seen=set()
+        type_name={"go":"int64","c":"int64_t","cpp":"int64_t","rust":"i64","csharp":"long"}[lang]
+        while self.peek() != ("}" if lang=="csharp" else "<eof>"):
+            self.names=set()
+            line=self.tokens[self.i][2]
+            if lang=="go":
+                self.take("func")
+            elif lang=="rust":
+                self.take("pub")
+                self.take("fn")
+            else:
+                if lang=="csharp":
+                    self.take("public")
+                    self.take("static")
+                else:
+                    self.accept("static")
+                result,_,_=self.take()
+            symbol=self.name()
+            if symbol.lower()=="main" or symbol in seen:
+                self.error("duplicate or reserved entry point")
+            if lang=="go" and not symbol[0].isupper():
+                self.error("Go automatic ports require exported functions")
+            seen.add(symbol)
+            self.take("(")
+            params=[]
+            if self.peek()!=")":
+                while True:
+                    if lang=="go":
+                        names=[self.name()]
+                        while self.accept(","):
+                            names.append(self.name())
+                        self.take(type_name)
+                    elif lang=="rust":
+                        names=[self.name()]
+                        self.take(":")
+                        self.take(type_name)
+                    else:
+                        self.take(type_name)
+                        names=[self.name()]
+                    for name in names:
+                        self.bind(name)
+                        params.append(ast.arg(arg=name,annotation=ast.Name(id="int")))
+                    if not self.accept(","):
+                        break
+            self.take(")")
+            if lang in ("rust","go"):
+                if lang=="rust":
+                    self.take("->")
+                result,_,_=self.take()
+            if result not in (type_name,"bool","_Bool" if lang=="c" else "bool"):
+                self.error("expected signed 64-bit or boolean return type")
+            body,insertion,end=self.block()
+            fn=ast.FunctionDef(name=symbol,args=ast.arguments(posonlyargs=[],args=params,vararg=None,
+                kwonlyargs=[],kw_defaults=[],kwarg=None,defaults=[]),returns=ast.Name(id="int" if result==type_name else "bool"),
+                body=body,decorator_list=[],lineno=line,end_lineno=end)
+            fn.insertion_offset=insertion
+            fn.native_container=self.container
+            fn.native_param_type=type_name
+            fn.native_return_type=result
+            funcs.append(fn)
+        if lang=="csharp":
+            self.take("}")
+        if self.peek()!="<eof>":
+            self.error("unexpected source following declarations")
+        return funcs
+
+
+class NativeScalarTranslator(Translator):
+    """Integer-only native semantics; refuse overflow even for wrapping languages."""
+    def expr(self,node,env):
+        code,bounds=super().expr(node,env)
+        if bounds is not None and getattr(node,"native_bits",64)==32 and not MIN_INPUT<=bounds[0]<=bounds[1]<=MAX_INPUT:
+            fail(node,"cannot prove narrow integer intermediate fits signed i32")
+        return code,bounds
+
+    def lower(self):
+        fn=self.fn
+        args=fn.args.args
+        if not 1<=len(args)<=MAX_PARAMS:
+            fail(fn,f"expected 1–{MAX_PARAMS} positional signed 64-bit parameters")
+        self.result_type="bool" if fn.returns.id=="bool" else "i64"
+        env={a.arg:(f"ba_arg_{i}",(PROOF_MIN,PROOF_MAX)) for i,a in enumerate(args)}
+        lines,terminal=self.statements(fn.body,env)
+        if not terminal:
+            fail(fn,"not all paths return a supported scalar")
+        if sum(map(len,lines))>250000:
+            fail(fn,"generated source budget exceeded")
+        signature=", ".join(f"ba_arg_{i}: i64" for i in range(len(args)))
+        return f"fn ba_core({signature}) -> {self.result_type} {{\n"+"\n".join(lines)+"\n}\n"
+
+
+def source_functions(file,text):
+    if file.suffix==".py":
+        return ast.parse(text).body
+    if file.suffix in NATIVE_EXTENSIONS:
+        return NativeScalarParser(text,NATIVE_EXTENSIONS[file.suffix]).functions()
+    return TypedScriptParser(text,file.suffix in (".ts",".mts")).functions()
+
+
 def project_file(root, relative):
     p = Path(relative)
     if p.is_absolute() or not p.parts or any(x == ".." for x in p.parts):
         raise Refusal("source must be a project-relative file")
     file = (root / p).resolve(strict=True)
-    if not file.is_file() or not file.is_relative_to(root) or file.suffix not in (".py", ".ts", ".mts", ".js", ".mjs"):
-        raise Refusal("source must be a Python, TypeScript or JavaScript file inside the project")
+    if not file.is_file() or not file.is_relative_to(root) or file.suffix not in (".py", ".ts", ".mts", ".js", ".mjs", *NATIVE_EXTENSIONS):
+        raise Refusal("source must be a supported source file inside the project")
     if file != root / p:
         raise Refusal("symlinked source paths are unsupported")
     return file
@@ -753,6 +1003,13 @@ def inspect(root, source, symbol):
     if len(data) > MAX_SOURCE:
         raise Refusal("source exceeds static inspection budget")
     text = data.decode("utf-8")
+    if file.suffix in NATIVE_EXTENSIONS:
+        lang=NATIVE_EXTENSIONS[file.suffix]
+        matches=[fn for fn in source_functions(file,text) if fn.name==symbol]
+        if len(matches)!=1:
+            raise Refusal("expected one eligible native function")
+        fn=matches[0]
+        return make_plan(root,file,data,fn,NativeScalarTranslator(fn),NATIVE_PROFILES[lang],lang,"native")
     if file.suffix != ".py":
         fn, translator, profile, lang = script_frontend(root, file, text, symbol)
         return make_plan(root, file, data, fn, translator, profile, lang, "wasm")
@@ -784,12 +1041,13 @@ def make_plan(root, file, data, fn, translator, profile, lang, target):
     unit_id = f"{relative}::{symbol}"
     slug = slug_for(unit_id)
     params = [a.arg for a in fn.args.args]
-    port = port_source(slug, symbol, len(params), core, translator.result_type, {"typescript": "TypeScript", "javascript": "JavaScript", "python": "Python"}[lang])
+    port = port_source(slug, symbol, len(params), core, translator.result_type, {"typescript": "TypeScript", "javascript": "JavaScript", "python": "Python", **NATIVE_LABELS}[lang])
     return ({"supported": True, "profile": profile, "lang": lang, "target": target, "unit_id": unit_id, "unit_slug": slug,
              "source_file": relative, "source_sha256": sha(data), "symbol": symbol,
              "parameters": params, "builtin_guards": sorted(translator.builtin_guards), "return_type": translator.result_type, "domain": {"min": MIN_INPUT, "max": MAX_INPUT},
              "generated_sha256": sha(port.encode()), "generated_port": port,
-             "outside_domain": "legacy fallback after guarded apply",
+             "outside_domain": "legacy fallback after guarded apply" if lang not in NATIVE_PROFILES else "native verification profile; source remains unchanged",
+             "automatic_apply_supported": lang not in NATIVE_PROFILES,
              "proof_scope": "range analysis of supported integer expressions; not formal functional equivalence"},
             fn, data)
 
@@ -974,8 +1232,256 @@ def apply_guard_group(root, entries, original, verify_cmd, timeout):
             "source_sha256_after": sha(next_bytes), "guarded": True}
 
 
+def native_compiler(command, cwd, timeout, env=None):
+    """Compile the real isolated source snapshot using a trusted local toolchain."""
+    executable=shutil.which(command[0])
+    require(executable,f"missing native toolchain: {command[0]}")
+    proc=subprocess.run([executable,*command[1:]],cwd=cwd,env=env,text=True,
+                        capture_output=True,timeout=timeout)
+    require(proc.returncode==0,f"native oracle compilation failed: {(proc.stderr or proc.stdout)[-4000:]}")
+
+
+def native_command_path(root,path):
+    # A relative executable must include a slash so subprocesses do not search PATH.
+    return "./"+path.relative_to(root).as_posix()
+
+
+def compile_go_oracle(folder, fn, plan, original, timeout):
+    (folder/"go.mod").write_text("module bloodanything.local/oracle\n\ngo 1.18\n",encoding="utf-8")
+    main=fn.native_container=="main"
+    source_dir=folder if main else folder/"legacy"
+    source_dir.mkdir(exist_ok=True)
+    (source_dir/"source.go").write_bytes(original)
+    callee=plan["symbol"] if main else "legacy."+plan["symbol"]
+    import_legacy="" if main else '    legacy "bloodanything.local/oracle/legacy"\n'
+    arguments=", ".join(f"args[{i}]" for i in range(len(plan["parameters"])))
+    driver=f'''package main
+import (
+    "bufio"
+    "encoding/json"
+    "fmt"
+    "os"
+{import_legacy})
+func main() {{
+    input := bufio.NewScanner(os.Stdin)
+    enc := json.NewEncoder(os.Stdout)
+    for input.Scan() {{
+        var args []int64
+        if err := json.Unmarshal(input.Bytes(), &args); err != nil || len(args) != {len(plan["parameters"])} {{
+            fmt.Fprintln(os.Stderr,"invalid oracle arguments")
+            os.Exit(2)
+        }}
+        result := {callee}({arguments})
+        if err := enc.Encode(map[string]any{{"status":"return","v":result}}); err != nil {{
+            os.Exit(3)
+        }}
+    }}
+    if input.Err()!=nil {{os.Exit(4)}}
+}}
+'''
+    (folder/"driver.go").write_text(driver,encoding="utf-8")
+    binary=folder/("oracle.exe" if os.name=="nt" else "oracle")
+    env={**os.environ,"GOPROXY":"off","GOSUMDB":"off","GOTOOLCHAIN":"local","GOWORK":"off",
+         "GOFLAGS":"-mod=readonly","GOENV":"off","GO111MODULE":"on","CGO_ENABLED":"0"}
+    for key in ("GOOS","GOARCH","GOCACHEPROG","GOEXPERIMENT"):
+        env.pop(key,None)
+    version=subprocess.run(["go","version"],capture_output=True,text=True,timeout=10)
+    require(version.returncode==0 and re.match(r"go version go[0-9]",version.stdout),"Go programming language toolchain is missing or invalid")
+    native_compiler(["go","build","-trimpath","-o",str(binary),"."],folder,timeout,env)
+    require(binary.is_file(),"Go compiler did not produce the oracle executable")
+    return [binary.name]
+
+
+def compile_c_oracle(folder, fn, plan, original, timeout):
+    cpp=plan["lang"]=="cpp"
+    suffix=".cpp" if cpp else ".c"
+    (folder/("legacy"+suffix)).write_bytes(original)
+    params=", ".join(f"int64_t a{i}" for i in range(len(plan["parameters"])))
+    args=", ".join(f"a{i}" for i in range(len(plan["parameters"])))
+    linkage='extern "C" ' if cpp else ""
+    wrapper=f'''#include <stdint.h>
+#include "legacy{suffix}"
+#if defined(_WIN32)
+#define BA_EXPORT __declspec(dllexport)
+#else
+#define BA_EXPORT __attribute__((visibility("default")))
+#endif
+{linkage}BA_EXPORT int64_t ba_oracle_call({params}) {{
+    return (int64_t){plan["symbol"]}({args});
+}}
+'''
+    require(plan["symbol"]!="ba_oracle_call","symbol conflicts with the generated oracle entry point")
+    (folder/("driver"+suffix)).write_text(wrapper,encoding="utf-8")
+    lib="oracle.dll" if os.name=="nt" else "oracle.dylib" if sys.platform=="darwin" else "oracle.so"
+    flags=["-shared"] if os.name=="nt" else ["-dynamiclib","-fPIC"] if sys.platform=="darwin" else ["-shared","-fPIC"]
+    native_compiler(["g++" if cpp else "gcc","-std=c++17" if cpp else "-std=c11",
+                     "-O2",*flags,"driver"+suffix,"-o",lib],folder,timeout)
+    require((folder/lib).is_file(),"C/C++ compiler did not produce the oracle library")
+    driver=f'''import ctypes
+import json
+from pathlib import Path
+import sys
+library = ctypes.CDLL(str(Path(__file__).resolve().with_name({lib!r})))
+call = library.ba_oracle_call
+call.argtypes = [ctypes.c_int64] * {len(plan["parameters"])}
+call.restype = ctypes.c_int64
+for line in sys.stdin:
+    args = json.loads(line)
+    if not isinstance(args, list) or len(args) != {len(plan["parameters"])} or not all(type(v) is int and -(2**63) <= v < 2**63 for v in args):
+        raise ValueError("invalid oracle arguments")
+    result = call(*args)
+    print(json.dumps({{"status":"return","v": {"bool(result)" if plan["return_type"]=="bool" else "result"}}}), flush=True)
+'''
+    (folder/"driver.py").write_text(driver,encoding="utf-8")
+    return ["@python","driver.py"]
+
+
+def compile_rust_oracle(folder, fn, plan, original, timeout):
+    (folder/"legacy.rs").write_bytes(original)
+    args=", ".join(f"args[{i}]" for i in range(len(plan["parameters"])))
+    driver=f'''#[path = "legacy.rs"]
+mod legacy;
+use std::io::{{self,BufRead,Write}};
+fn main() -> Result<(),Box<dyn std::error::Error>> {{
+    let input=io::stdin();
+    let mut out=io::stdout().lock();
+    for line in input.lock().lines() {{
+        let line=line?;
+        let body=line.trim().strip_prefix('[').and_then(|s|s.strip_suffix(']')).ok_or("invalid oracle arguments")?;
+        let args=body.split(',').map(|s|s.trim().parse::<i64>()).collect::<Result<Vec<_>,_>>()?;
+        if args.len() != {len(plan["parameters"])} {{ return Err("invalid oracle arity".into()); }}
+        let result=legacy::{plan["symbol"]}({args});
+        writeln!(out, r#"{{{{"status":"return","v":{{}}}}}}"#, result)?;
+        out.flush()?;
+    }}
+    Ok(())
+}}
+'''
+    (folder/"driver.rs").write_text(driver,encoding="utf-8")
+    binary="oracle.exe" if os.name=="nt" else "oracle"
+    native_compiler(["rustc","--edition=2021","-O","-o",binary,"driver.rs"],folder,timeout)
+    require((folder/binary).is_file(),"Rust compiler did not produce oracle")
+    return [binary]
+
+
+def compile_csharp_oracle(folder, fn, plan, original, timeout):
+    require(fn.native_container!="BAOracleDriver","class conflicts with generated oracle")
+    (folder/"Legacy.cs").write_bytes(original)
+    args=", ".join(f"args[{i}]" for i in range(len(plan["parameters"])))
+    driver=f'''using System;
+using System.Text.Json;
+internal static class BAOracleDriver {{
+    public static void Main() {{
+        string? line;
+        while ((line=Console.ReadLine()) != null) {{
+            var args=JsonSerializer.Deserialize<long[]>(line);
+            if (args == null || args.Length != {len(plan["parameters"])}) throw new ArgumentException("invalid oracle arguments");
+            var result={fn.native_container}.{plan["symbol"]}({args});
+            Console.WriteLine(JsonSerializer.Serialize(new {{status="return",v=result}}));
+        }}
+    }}
+}}
+'''
+    (folder/"Driver.cs").write_text(driver,encoding="utf-8")
+    (folder/"oracle.csproj").write_text('''<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseAppHost>false</UseAppHost>
+    <AssemblyName>oracle</AssemblyName>
+  </PropertyGroup>
+</Project>
+''',encoding="utf-8")
+    (folder/"NuGet.Config").write_text('<?xml version="1.0"?><configuration><packageSources><clear /></packageSources></configuration>\n',encoding="utf-8")
+    env={**os.environ,"DOTNET_CLI_TELEMETRY_OPTOUT":"1","DOTNET_NOLOGO":"1","DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE":"true"}
+    isolated=["-p:ImportDirectoryBuildProps=false","-p:ImportDirectoryBuildTargets=false",
+              "-p:ImportDirectoryPackagesProps=false"]
+    native_compiler(["dotnet","restore","oracle.csproj","--configfile","NuGet.Config","-p:NuGetAudit=false",*isolated],folder,timeout,env)
+    native_compiler(["dotnet","build","oracle.csproj","--no-restore","-c","Release","-o","out",*isolated],folder,timeout,env)
+    shutil.rmtree(folder/"obj",ignore_errors=True)
+    require((folder/"out/oracle.dll").is_file(),"C# compiler did not produce oracle")
+    return ["@dotnet","out/oracle.dll"]
+
+
+def validate_native_oracle(root, plan, manifest_path):
+    require(manifest_path.is_file(),"missing automatic native oracle manifest")
+    manifest=json.loads(manifest_path.read_text(encoding="utf-8"))
+    require(manifest.get("schema_version")==1 and manifest.get("source_sha256")==plan["source_sha256"]
+            and manifest.get("unit_id")==plan["unit_id"],"native oracle manifest identity mismatch")
+    state=safe_path(root,f'.blood-anything/units/{plan["unit_slug"]}/oracle')
+    files=manifest.get("files")
+    require(isinstance(files,dict) and 1<=len(files)<=200,"invalid native oracle file inventory")
+    for relative,digest in files.items():
+        path=safe_path(root,relative)
+        require(path.is_relative_to(state) and path.is_file() and path.stat().st_size<=134217728 and sha(path.read_bytes())==digest,
+                "native oracle artifact changed")
+    require(plan["source_sha256"] in files.values(),"native source snapshot is not in oracle inventory")
+    cmd=manifest.get("oracle_cmd")
+    require(isinstance(cmd,list) and cmd and all(isinstance(s,str) and s for s in cmd),"invalid native oracle command")
+    return manifest
+
+
+def prepare_native_oracle(root,plan,fn,original,state,timeout,resume):
+    manifest_path=safe_path(root,state.relative_to(root)/"autoport-oracle.json")
+    if resume:
+        validate_native_oracle(root,plan,manifest_path)
+    final=safe_path(root,state.relative_to(root)/"oracle")
+    if not resume:
+        require(not final.exists() and not manifest_path.exists(),"native oracle already exists")
+    temp=Path(tempfile.mkdtemp(prefix="oracle-build-",dir=state))
+    previous=None
+    try:
+        compiler={"go":compile_go_oracle,"c":compile_c_oracle,"cpp":compile_c_oracle,
+                  "rust":compile_rust_oracle,"csharp":compile_csharp_oracle}[plan["lang"]]
+        relative_cmd=compiler(temp,fn,plan,original,timeout)
+        files={}
+        for path in sorted(temp.rglob("*")):
+            require(not path.is_symlink(),"compiler created an unsupported oracle symlink")
+            if path.is_file():
+                relative=(final/path.relative_to(temp)).relative_to(root).as_posix()
+                require(path.stat().st_size<=134217728,"native oracle artifact exceeds size budget")
+                files[relative]=sha(path.read_bytes())
+        require(1<=len(files)<=200,"native oracle artifact inventory exceeds budget")
+        if relative_cmd[0]=="@python":
+            cmd=[sys.executable,"-I",native_command_path(root,final/relative_cmd[1])]
+        elif relative_cmd[0]=="@dotnet":
+            cmd=[str(Path(shutil.which("dotnet")).resolve()),native_command_path(root,final/relative_cmd[1])]
+        else:
+            cmd=[native_command_path(root,final/relative_cmd[0]),*relative_cmd[1:]]
+        manifest={"schema_version":1,"unit_id":plan["unit_id"],"source_sha256":plan["source_sha256"],
+                  "oracle_cmd":cmd,"files":files}
+        if resume:
+            previous=Path(tempfile.mkdtemp(prefix="oracle-old-",dir=state))
+            previous.rmdir()
+            os.replace(final,previous)
+        os.replace(temp,final)
+        atomic_write(manifest_path,(json.dumps(manifest,indent=2)+"\n").encode())
+    finally:
+        if temp.exists():
+            shutil.rmtree(temp)
+        if previous is not None and previous.exists():
+            if not final.exists():
+                os.replace(previous,final)
+            else:
+                shutil.rmtree(previous)
+    return validate_native_oracle(root,plan,manifest_path)
+
+
+def native_contract(plan,fn,oracle):
+    return {"unit_id":plan["unit_id"],"slug":plan["unit_slug"],"lang":plan["lang"],
+            "source_file":plan["source_file"],"symbol":plan["symbol"],"target":"native",
+            "functions":[{"name":plan["symbol"],"start_line":fn.lineno,"end_line":fn.end_lineno,
+                "params":[{"name":p,"source_type":fn.native_param_type,"blood_type":"i64"} for p in plan["parameters"]],
+                "return_source_type":fn.native_return_type,"return_blood_type":plan["return_type"],
+                "is_async":False,"is_method":False,"class_name":None,"detected_effects":[],"can_throw":False}],
+            "detected_effects":[],"legacy_loc":fn.end_lineno-fn.lineno+1,"bridge_artifact":None,
+            "wrapper_file":None,"is_stateful":False,"oracle_cmd":oracle["oracle_cmd"]}
+
+
 def execute(binary, root, plan, fn, original, *, apply=False, verify_cmd=(), iterations=100, timeout=300, resume=False):
     require(1 <= iterations <= 100_000, "fuzz iterations must be 1–100000")
+    require(not apply or plan.get("automatic_apply_supported",True), "native automatic cut-over is not yet supported; use --verify")
     require(not apply or verify_cmd, "apply requires a post-edit verification command after --")
     require(not apply or iterations >= 100, "apply requires at least 100 fuzz iterations")
     slug = plan["unit_slug"]
@@ -1009,21 +1515,47 @@ def execute(binary, root, plan, fn, original, *, apply=False, verify_cmd=(), ite
         require(project_file(root, plan["source_file"]).read_bytes() == original,
                 "legacy source changed during automation")
 
+    oracle=None
+    native=plan["lang"] in NATIVE_PROFILES
+    if native:
+        check_source()
+        try:
+            oracle=prepare_native_oracle(root,plan,fn,original,state,timeout,resume)
+        except (Refusal,OSError,ValueError,subprocess.SubprocessError):
+            # Failed initial compilation must not strand an otherwise empty unit.
+            if not resume and list(state.iterdir())==[marker]:
+                marker.unlink()
+                state.rmdir()
+            raise
+        check_source()
     def invoke(command, *args):
         check_source()
+        if oracle is not None:
+            require(validate_native_oracle(root,plan,state/"autoport-oracle.json")==oracle,"native oracle manifest changed")
         result = run_json(binary, root, command, *args, timeout=timeout)
         check_source()
+        if oracle is not None:
+            require(validate_native_oracle(root,plan,state/"autoport-oracle.json")==oracle,"native oracle changed during execution")
         return result
 
-    invoke("analyze", "--json")
-    cfg = invoke("register", plan["unit_id"])
+    if native:
+        if resume:
+            cfg=json.loads(safe_path(root,state.relative_to(root)/"unit.json").read_text(encoding="utf-8"))
+        else:
+            contract=state/"autoport-contract.json"
+            atomic_write(contract,(json.dumps(native_contract(plan,fn,oracle),indent=2)+"\n").encode())
+            cfg=invoke("register-adapter",contract)
+        require(cfg.get("oracle_cmd")==oracle["oracle_cmd"],"registered oracle command differs from generated contract")
+    else:
+        invoke("analyze", "--json")
+        cfg = invoke("register", plan["unit_id"])
     require(cfg.get("unit_slug", cfg.get("slug")) == slug and cfg.get("unit_id") == plan["unit_id"]
             and cfg.get("source_file") == plan["source_file"] and cfg.get("lang") == plan["lang"]
             and cfg.get("target") == plan["target"] and not cfg.get("is_stateful")
             and not cfg.get("detected_effects") and len(cfg.get("functions", [])) == 1,
             "registered unit does not match the pure static plan")
     signature = cfg["functions"][0]
-    parameter_type = {"python": "i64", "typescript": "f64", "javascript": "std.json.Value"}[plan["lang"]]
+    parameter_type = {"typescript": "f64", "javascript": "std.json.Value"}.get(plan["lang"],"i64")
     result_type = ("std.json.Value" if plan["lang"] == "javascript" else
                    "f64" if plan["lang"] == "typescript" and plan["return_type"] == "i64" else plan["return_type"])
     require(signature["name"] == plan["symbol"] and [p["name"] for p in signature["params"]] == plan["parameters"]
@@ -1063,7 +1595,10 @@ def execute(binary, root, plan, fn, original, *, apply=False, verify_cmd=(), ite
         wrapper = Path(wrapper).as_posix()
     require(safe_path(root, wrapper).is_file(), "missing generated wrapper")
     result = {"status": "verified", "unit_slug": slug, "profile": plan["profile"], "domain": plan["domain"],
-              "gate": gate, "fuzz": fuzz, "audit": audit, "source_modified": False, "wrapper_file": wrapper}
+              "gate": gate, "fuzz": fuzz, "audit": audit, "source_modified": False, "wrapper_file": wrapper,
+              "automatic_apply_supported":plan.get("automatic_apply_supported",True)}
+    if oracle is not None:
+        result["oracle_manifest"] = (state/"autoport-oracle.json").relative_to(root).as_posix()
     if apply:
         require(sha(port_file.read_bytes()) == plan["generated_sha256"], "port changed before cut-over")
         result.update(apply_guard(root, plan, fn, original, wrapper, verify_cmd, timeout))
@@ -1079,10 +1614,9 @@ SKIP_DIRS = {".git", ".blood-anything", "blood", "target", "build", "dist",
              "__pycache__", ".venv", "venv", "node_modules", ".pytest_cache", "tests", "test"}
 
 
-AUTO_EXTENSIONS = {".py":"python", ".ts":"typescript", ".mts":"typescript", ".js":"javascript", ".mjs":"javascript"}
+AUTO_EXTENSIONS = {".py":"python", ".ts":"typescript", ".mts":"typescript", ".js":"javascript", ".mjs":"javascript", **NATIVE_EXTENSIONS}
 MANUAL_EXTENSIONS = {".tsx":"typescript", ".cts":"typescript", ".jsx":"javascript", ".cjs":"javascript",
-                     ".go":"go", ".rs":"rust", ".c":"c", ".h":"c", ".cpp":"cpp", ".cc":"cpp", ".cxx":"cpp",
-                     ".hpp":"cpp", ".cs":"csharp"}
+                     ".h":"c", ".hpp":"cpp"}
 
 
 def autoport_capabilities():
@@ -1112,6 +1646,17 @@ def autoport_capabilities():
              "signature":"untyped positional parameters; statically consistent result",
              "features":script_features,"numeric_constraints":{"safe_integer_min":-JS_MAX_SAFE,"safe_integer_max":JS_MAX_SAFE,
                  "negative_zero":"excluded"},"js_module_boundary":"explicit in-project package.json type module for .js",**shared},
+            *[{"id":NATIVE_PROFILES[lang],"language":lang,"extensions":[ext for ext,l in NATIVE_EXTENSIONS.items() if l==lang],
+             "target":"native","runtime":runtime,"signature":signature,
+             "features":["integer arithmetic","integer comparisons","boolean logic","braced if/else","explicit returns"],
+             **shared,"outside_domain":"not cut over; legacy source unchanged","automatic_apply_supported":False,
+             "oracle":"compiled isolated original-function snapshot"}
+             for lang,runtime,signature in [
+                 ("go","Go 1.18+","exported int64 parameters; int64 or bool result"),
+                 ("c","GCC and Python","int64_t parameters; int64_t or bool result"),
+                 ("cpp","G++ and Python","int64_t parameters; int64_t or bool result"),
+                 ("rust","rustc (edition 2021)","pub fn, i64 parameters; i64 or bool result"),
+                 ("csharp",".NET 8 SDK","public static class/method, long parameters; long or bool result")]],
         ],
         "modes":{"preview":{"source_writes":False,"executes_legacy":False},
                  "verify":{"source_writes":False,"executes_legacy":True},
@@ -1169,8 +1714,7 @@ def project_candidates(root, file_limit=500, unit_limit=1000):
                 if source.stat().st_size > MAX_SOURCE:
                     raise Refusal("source exceeds static inspection budget")
                 text = source.read_text(encoding="utf-8")
-                functions = (ast.parse(text).body if source.suffix == ".py" else
-                             TypedScriptParser(text, source.suffix in (".ts", ".mts")).functions())
+                functions = source_functions(source,text)
             except (OSError, SyntaxError, UnicodeError, Refusal, RecursionError, ValueError) as exc:
                 candidates.append({"source_file": relative, "symbol": None,
                                    "status": "refused", "reason": str(exc)})
@@ -1188,7 +1732,7 @@ def project_candidates(root, file_limit=500, unit_limit=1000):
                     slug = plan["unit_slug"]
                     state = safe_path(root, f".blood-anything/units/{slug}")
                     pkg = safe_path(root, f"blood/{slug}")
-                    item.update({k: plan[k] for k in ("unit_id","unit_slug","domain","profile","source_sha256")})
+                    item.update({k: plan[k] for k in ("unit_id","unit_slug","domain","profile","source_sha256","automatic_apply_supported")})
                     if state.exists() or pkg.exists():
                         item.update(status="existing_state", reason="review or resume explicitly with single-unit auto-port")
                     else:
@@ -1200,7 +1744,7 @@ def project_candidates(root, file_limit=500, unit_limit=1000):
                 break
         if truncated:
             break
-    return {"profile": PROFILE, "profiles": [PROFILE, TS_PROFILE, JS_PROFILE], "files_scanned": scanned, "functions_considered": considered,
+    return {"profile": PROFILE, "profiles": [PROFILE, TS_PROFILE, JS_PROFILE, *sorted(NATIVE_PROFILES.values())], "files_scanned": scanned, "functions_considered": considered,
             "truncated": truncated, "file_limit": file_limit, "unit_limit": unit_limit,
             "coverage": {"source_files_seen":source_files_seen, "directories_scanned":directories_scanned,
                          "directory_limit":2000,"files_by_language":files_by_language,
@@ -1247,8 +1791,7 @@ def file_plan(root, relative, limit):
     original = source.read_bytes()
     require(len(original) <= MAX_SOURCE, "source exceeds static inspection budget")
     text = original.decode("utf-8")
-    nodes = (ast.parse(text).body if source.suffix == ".py" else
-             TypedScriptParser(text, source.suffix in (".ts", ".mts")).functions())
+    nodes = source_functions(source,text)
     entries, refused = [], []
     names = sorted({n.name for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))})
     require(len(names) <= 1000, "source exceeds function scan budget")
@@ -1299,6 +1842,7 @@ def require_resumable(root, plan):
 
 def apply_file(binary, root, entries, original, verify_cmd, iterations, timeout):
     require(entries, "no eligible functions in file")
+    require(all(p.get("automatic_apply_supported",True) for p,_ in entries), "file contains native verify-only ports")
     require(verify_cmd and iterations >= 100, "file apply requires at least 100 fuzz iterations and a verification command")
     require_file_unlifted(root, entries[0][0]["source_file"])
     for plan, _ in entries:
@@ -1350,7 +1894,7 @@ def file_main(argv):
         def run():
             entries, refused, original = file_plan(root, args.source_file, args.limit)
             result = {"status": "preview", "source_file": args.source_file, "source_sha256": sha(original),
-                      "eligible": [{k: plan[k] for k in ("symbol", "unit_slug", "profile")} for plan, _ in entries],
+                      "eligible": [{k: plan[k] for k in ("symbol", "unit_slug", "profile", "automatic_apply_supported")} for plan, _ in entries],
                       "refused": refused, "source_modified": False}
             if args.apply:
                 binary = shutil.which(args.bin) or (str(Path(args.bin).resolve()) if Path(args.bin).is_file() else None)
@@ -1379,6 +1923,7 @@ def project_apply(binary, root, report, limit, verify_cmd, iterations, timeout):
             if len(entries) > remaining:
                 skipped.append({"source_file": relative, "reason": "whole file exceeds remaining unit budget", "units": len(entries)})
                 continue
+            require(all(p.get("automatic_apply_supported",True) for p,_ in entries), "file contains native verify-only ports; use --verify")
             require_file_unlifted(root, relative)
             for plan, _ in entries:
                 require_resumable(root, plan)
@@ -1534,7 +2079,7 @@ def project_main(argv):
         verify_cmd, argv = argv[i+1:], argv[:i]
     else:
         verify_cmd = []
-    p = argparse.ArgumentParser(description="Discover and stage supported automatic Python, TypeScript and JavaScript ports across a project")
+    p = argparse.ArgumentParser(description="Discover and stage supported automatic scalar ports across a project")
     p.add_argument("--project", action="store_true", required=True)
     p.add_argument("project_root", type=Path)
     p.add_argument("--bin", default="blood-anything")

@@ -1,7 +1,6 @@
 # Automatic porting (experimental)
 
-BloodAnything now has deterministic Python, TypeScript and JavaScript frontends that lower conservative
-typed subsets into Blood and runs the same evidence workflow used for manual ports.
+BloodAnything has deterministic Python, TypeScript, JavaScript, Go, C, C++, Rust and C# frontends that lower conservative scalar subsets into Blood and run the same evidence workflow used for manual ports.
 It does not use an LLM or learn expected answers from fixtures.
 
 ## One command
@@ -33,7 +32,7 @@ blood-anything auto-port-project .
 blood-anything auto-port-project . --verify --limit 10
 ```
 
-The project scan is read-only by default. It walks Python, TypeScript and ESM JavaScript source files (excluding
+The project scan is read-only by default. It walks all eight supported language source files (excluding
 build, generated, test and hidden directories), classifies top-level functions
 as eligible, refused with a reason, or existing migration state, and returns
 aggregate counts and bounded candidate rows. Scanning is capped at 500 files
@@ -113,14 +112,13 @@ be generated. A profile is a necessary condition, not a guarantee of
 eligibility for a particular function.
 
 The `coverage` section counts recognized source files by extension-based
-language and reports manual-only extensions (including Go, Rust, C, C++,
-C#, JSX/TSX and CommonJS). These are not parsed or executed by the automatic
+language and reports manual-only extensions (including C/C++ headers, JSX/TSX, and CommonJS). These are not parsed or executed by the automatic
 frontend and have advisory manual next actions. The 500-file inventory budget
 includes these files; the walk also has a 2,000-directory cap. Candidate rows,
 manual-only examples and the function inventory are bounded, with omission
 and truncation indicators. Refused units and unsupported files are visible;
 status `applied` describes selected supported units, never full arbitrary
-codebase coverage. The planner advertises all three profiles, the file
+codebase coverage. The planner advertises all eight profiles, the file
 transaction tool and project recovery.
 
 ## Project recovery
@@ -270,3 +268,42 @@ See [the original automatic showcase](../examples/autoport-int/) and
 [`tests/test_autoport.py`](../tests/test_autoport.py) for offline regressions.
 The pinned compiler-compatibility workflow exercises the full real
 Python-to-Blood path, including cut-over, application checks and rollback.
+
+## Compiled native integer profiles
+
+| Language | Profile | Supported signature | Verification toolchain |
+| --- | --- | --- | --- |
+| Go | go-int32-v1 | Exported function with int64 arguments and int64/bool result | Go 1.18+ |
+| C | c-int32-v1 | int64_t arguments and int64_t/bool result | GCC, Python |
+| C++ | cpp-int32-v1 | int64_t arguments and int64_t/bool result | G++, Python |
+| Rust | rust-int32-v1 | pub fn with i64 arguments and i64/bool result | rustc, edition 2021 |
+| C# | csharp-int32-v1 | public static method in a public static class, long arguments and long/bool result | .NET 8 SDK |
+
+These closed frontends accept one to six signed 64-bit arguments, all-path returns,
+explicit braced branches, integer arithmetic, and Boolean comparisons/logic.
+The input domain is signed i32 with a one-integer fuzz halo. All intermediate
+arithmetic must fit the modeled signed width; unsupported literals, imports,
+complex types, preprocessing (except standard integer/Boolean headers),
+effects, general calls, loops, globals, or runtime dependencies are refused.
+Native preview does not invoke compilers.
+
+```sh
+blood-anything auto-port-project examples/autoport-native
+# Run in a disposable copy because verify writes migration state:
+blood-anything auto-port-project /path/to/copy --verify --limit 10
+```
+
+Verification compiles an exact isolated source-file snapshot, generates a
+JSONL protocol driver, and registers an external oracle. The recorder and
+fuzzer call the original compiled function. The Blood gate and audit bind
+the generated native artifact and the source snapshot, driver and compiled
+oracle inventory to the receipt. Modified oracle files invalidate the audit.
+Compiler and runtime processes are trusted, not sandboxed. The Go and .NET
+oracle builds disable dependency downloads; only standard libraries are used.
+
+Native profiles are **verify-only** at present. The source remains untouched;
+the report exposes `automatic_apply_supported: false`, and automatic apply
+and generic lift refuse to remove the original bounded-domain fallback.
+Use the generated C ABI or Go cgo adapter and explicitly integrate and test
+the host's build configuration. This does not claim whole-language translation
+or automatically link arbitrary applications. See [the showcase](../examples/autoport-native/).

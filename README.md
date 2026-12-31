@@ -38,8 +38,7 @@
 
 ## Automatic porting (experimental)
 
-The deterministic Python, typed TypeScript and ESM JavaScript frontends can automatically preview, generate, record,
-verify and fuzz eligible pure integer-input functions with integer or boolean results, with opt-in guarded cut-over.
+Deterministic frontends cover Python, typed TypeScript, ESM JavaScript, Go, C, C++, Rust, and C# for bounded pure scalar functions. They can preview, generate, record, verify and fuzz eligible integer-input functions with integer or boolean results. Python and TypeScript/JavaScript additionally support opt-in guarded source cut-over; the five native languages currently stage verified ports with generated ABI adapters.
 It does not translate unsupported constructs or claim arbitrary language coverage. Project previews expose supported profiles, limits, unsupported languages and manual next actions for agents.
 
 ```sh
@@ -58,8 +57,7 @@ blood-anything auto-port . math_core.py weighted_score --apply --resume -- pytho
 ```
 
 See the [automatic porting guide](docs/automatic-porting.md) and
-reproducible [Python](examples/autoport-int/) [TypeScript](examples/autoport-ts/) and [JavaScript](examples/autoport-js/) showcases. Other languages still use the
-existing agent/manual porting and oracle workflows.
+reproducible [Python](examples/autoport-int/) [TypeScript](examples/autoport-ts/) and [JavaScript](examples/autoport-js/) showcases, plus the [compiled native language showcase](examples/autoport-native/). Native cut-over still requires explicit integration and application testing.
 
 ## What it does
 
@@ -112,7 +110,7 @@ More detail is in [`docs/architecture.md`](docs/architecture.md).
 
 ## Extending beyond built-in languages
 
-Explicit native JSONL adapters can migrate pure functions from Rust, C, C++, C#, and Go through the same recorder, gate and differential harness. See [native adapter contracts](docs/native-adapters.md); these are manual contracts, not automatic language frontends.
+Explicit native JSONL adapters can migrate pure functions from Rust, C, C++, C#, and Go through the same recorder, gate and differential harness. The bounded automatic frontends generate these contracts and isolated compiled oracles. More complex native functions still require manually supplied contracts.
 
 ## Install and build
 

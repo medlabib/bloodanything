@@ -56,7 +56,7 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
         let bench=read_report("bench.json");
         let autoport_marker=unit_dir(root,&slug).join("autoport.json");
         let autoport=autoport_marker.exists() || fs::read_to_string(blood_pkg_dir(root,&slug).join("port.blood"))
-            .is_ok_and(|s|s.starts_with("// Deterministically lowered from Python source;") || s.starts_with("// Deterministically lowered from TypeScript source;") || s.starts_with("// Deterministically lowered from JavaScript source;"));
+            .is_ok_and(|s|s.starts_with("// Deterministically lowered from Python source;") || s.starts_with("// Deterministically lowered from TypeScript source;") || s.starts_with("// Deterministically lowered from JavaScript source;") || ["Go","C","C++","Rust","C#"].iter().any(|label|s.starts_with(&format!("// Deterministically lowered from {label} source;"))));
         let auto_preview_candidate=candidate.is_some_and(|u|matches!(u.lang, SourceLang::Python | SourceLang::TypeScript | SourceLang::JavaScript)
             && u.detected_effects.is_empty() && u.functions.len()==1
             && u.functions.iter().all(|f| !f.is_async && !f.is_method && !f.can_throw
@@ -84,6 +84,8 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
             ("needs_gate","gate","verify the current port and compiled artifact")
         } else if !fuzz_current {
             ("verified","fuzz","current receipt; collect differential fuzz evidence")
+        } else if autoport && cfg.as_ref().is_some_and(|u|u.oracle_cmd.is_some()) {
+            ("autoport_verified_native","bench","compiled oracle evidence is current; native guarded source integration requires review")
         } else if autoport {
             ("autoport_ready","auto_port","current gate and fuzz; use guarded apply with resume and an explicit verification command, never generic lift")
         } else if !bench_current {
@@ -118,7 +120,7 @@ pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
     Ok(json!({"project_root":root.display().to_string(),"analysis_available":analysis.is_some(),"unit_count":total,
         "status_counts":counts,"units":rows,"next_tool":if total==0 {"analyze"} else {"inspect_units"},
         "automatic_porting":{"project_preview_tool":"auto_port_project","single_unit_tool":"auto_port",
-            "profile":"python-int32-v1","profiles":["python-int32-v1","typescript-int32-v1","javascript-int32-v1"],
+            "profile":"python-int32-v1","profiles":["python-int32-v1","typescript-int32-v1","javascript-int32-v1","go-int32-v1","c-int32-v1","cpp-int32-v1","rust-int32-v1","csharp-int32-v1"],
             "file_transaction_tool":"auto_port_file","project_recovery_tool":"auto_port_recover",
             "default_mode":"preview","automatic_apply_requires_verify_cmd":true,"atomicity":"per_file",
             "capabilities_available_from":"auto_port_project"},

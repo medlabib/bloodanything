@@ -118,6 +118,30 @@ jobs:
             target/release/blood-anything rollback "$RUNNER_TEMP/autoport-js" "$slug"
             cmp "$RUNNER_TEMP/autoport-js/energy.mjs" examples/autoport-js/energy.mjs
           done
+      - uses: actions/setup-go@v5
+        if: matrix.example == 'py-json-normalizer'
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - uses: actions/setup-dotnet@v4
+        if: matrix.example == 'py-json-normalizer'
+        with:
+          dotnet-version: '8.0.x'
+      - name: Verify all five compiled native automatic frontends
+        if: matrix.example == 'py-json-normalizer'
+        run: |
+          cp -a examples/autoport-native "$RUNNER_TEMP/autoport-native"
+          target/release/blood-anything auto-port-project "$RUNNER_TEMP/autoport-native" --verify --limit 10 > "$RUNNER_TEMP/native-report.json" || { cat "$RUNNER_TEMP/native-report.json"; exit 1; }
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["verified"] == 10 and r["failed"] == 0; assert all(not u["source_modified"] and not u["automatic_apply_supported"] for u in r["results"])' "$RUNNER_TEMP/native-report.json"
+          diff -r --exclude=.blood-anything --exclude=blood examples/autoport-native "$RUNNER_TEMP/autoport-native"
+          target/release/blood-anything auto-port "$RUNNER_TEMP/autoport-native" go/score.go Score --verify --resume
+          if target/release/blood-anything lift "$RUNNER_TEMP/autoport-native" go_score_go_score --dry-run; then
+            echo "unsafe native generic lift unexpectedly accepted"
+            exit 1
+          fi
+          printf '\n// modified oracle artifact\n' >> "$RUNNER_TEMP/autoport-native/.blood-anything/units/go_score_go_score/oracle/driver.go"
+          target/release/blood-anything audit "$RUNNER_TEMP/autoport-native" go_score_go_score --json > "$RUNNER_TEMP/native-tamper.json" || true
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert not r["integrity_ok"] and any(f["code"] == "E_ORACLE_TAMPERED" for f in r["failures"])' "$RUNNER_TEMP/native-tamper.json"
       - name: Verify grouped Python autoport cut-over
         if: matrix.example == 'py-json-normalizer'
         run: |

@@ -453,6 +453,47 @@ fn check_locked_file(
 }
 
 /// Fail closed if any mandatory lock or its file is missing, even for empty effect traces.
+/// Automatic compiled oracles are part of the evidence, not an unbound
+/// executable that can be swapped after the differential replay.
+fn native_oracle_fingerprint(root:&Path,unit:&UnitConfig,entry:&LockedUnit)->Result<Option<String>,String> {
+    let state=unit_dir(root,&unit.slug);
+    let marker=state.join("autoport.json");
+    let manifest=state.join("autoport-oracle.json");
+    let guarded=|p:&Path|blood_anything_core::guard_project_path(root,p).map_err(|e|e.to_string());
+    guarded(&marker)?;
+    guarded(&manifest)?;
+    let native_marker=if marker.is_file() {
+        let v:serde_json::Value=serde_json::from_slice(&fs::read(&marker).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+        matches!(v["profile"].as_str(),Some("go-int32-v1"|"c-int32-v1"|"cpp-int32-v1"|"rust-int32-v1"|"csharp-int32-v1"))
+    } else {false};
+    if !native_marker && !manifest.exists() {return Ok(None);}
+    if !native_marker || !manifest.is_file() {return Err("missing automatic native oracle marker or manifest".into());}
+    let v:serde_json::Value=serde_json::from_slice(&fs::read(&manifest).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    if v["schema_version"].as_u64()!=Some(1) || v["unit_id"].as_str()!=Some(unit.unit_id.as_str())
+        || v["source_sha256"].as_str()!=Some(entry.source_sha256.as_str())
+        || Some(v["oracle_cmd"].clone())!=unit.oracle_cmd.as_ref().map(|cmd|serde_json::json!(cmd)) {
+        return Err("automatic native oracle identity mismatch".into());
+    }
+    let files=v["files"].as_object().ok_or("missing native oracle file inventory")?;
+    if files.is_empty() || files.len()>200 {return Err("invalid native oracle file inventory size".into());}
+    let base=state.join("oracle");
+    let mut source_present=false;
+    for (relative,digest) in files {
+        if !Path::new(relative).components().all(|c|matches!(c,std::path::Component::Normal(_))) {
+            return Err("invalid native oracle artifact path".into());
+        }
+        let path=root.join(relative);
+        guarded(&path)?;
+        if !path.starts_with(&base) || !path.is_file() || fs::metadata(&path).map_err(|e|e.to_string())?.len()>134_217_728
+            || Some(sha256_file(&path).map_err(|e|e.to_string())?.as_str())!=digest.as_str() {
+            return Err(format!("native oracle artifact changed: {relative}"));
+        }
+        source_present|=digest.as_str()==Some(entry.source_sha256.as_str());
+    }
+    if !source_present {return Err("native oracle source snapshot missing".into());}
+    Ok(Some(sha256_file(&manifest).map_err(|e|e.to_string())?))
+}
+
 pub fn validate_locked_inputs(
     project_root: &Path, unit_slug: &str, unit: &UnitConfig, lock: &ManifestLock,
 ) -> Vec<GateFailure> {
@@ -478,6 +519,9 @@ pub fn validate_locked_inputs(
         }
     }
     if !failures.is_empty() {return failures;}
+    if let Err(e)=native_oracle_fingerprint(project_root,unit,entry) {
+        failures.push(lock_failure("E_ORACLE_TAMPERED",&state.join("autoport-oracle.json"),&e));
+    }
     if unit.slug != unit_slug {
         failures.push(lock_failure("E_UNIT_MISMATCH", &state.join("unit.json"), "unit slug does not match requested unit"));
     }
@@ -523,13 +567,14 @@ fn receipt_fingerprint(
 ) -> Result<String, String> {
     let mut evidence = entry.clone();
     evidence.gate_receipt = None;
-    let hashes = [
+    let mut hashes = [
         unit_dir(root, slug).join("unit.json"),
         blood_pkg_dir(root, slug).join("port.blood"),
         root.join(unit.wrapper_file.as_ref().ok_or("missing wrapper; run bridge")?),
         root.join(unit.bridge_artifact.as_ref().ok_or("missing artifact; run bridge")?),
     ].iter().map(|p| sha256_file(p).map_err(|e| e.to_string()))
         .collect::<Result<Vec<_>, _>>()?;
+    if let Some(hash)=native_oracle_fingerprint(root,unit,entry)? {hashes.push(hash);}
     let bytes = serde_json::to_vec(&(evidence, hashes)).map_err(|e| e.to_string())?;
     Ok(blood_anything_core::sha256_bytes(&bytes))
 }

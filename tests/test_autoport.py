@@ -654,7 +654,7 @@ class ProjectRecoveryTests(unittest.TestCase):
 class CapabilityInventoryTests(unittest.TestCase):
     def test_contract_lists_profiles_and_non_equivalence(self):
         manifest = autoport.autoport_capabilities()
-        self.assertEqual({p["id"] for p in manifest["profiles"]}, {autoport.PROFILE, autoport.TS_PROFILE, autoport.JS_PROFILE})
+        self.assertEqual({p["id"] for p in manifest["profiles"]}, {autoport.PROFILE, autoport.TS_PROFILE, autoport.JS_PROFILE, *autoport.NATIVE_PROFILES.values()})
         self.assertTrue(all(not p["automatic_equivalence_proven"] for p in manifest["profiles"]))
         self.assertEqual(manifest["modes"]["apply"]["atomicity"], "per_file")
         self.assertTrue(manifest["modes"]["apply"]["requires_verify_cmd"])
@@ -664,14 +664,14 @@ class CapabilityInventoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             (root / "core.py").write_text("def add(x: int) -> int:\n    return x + 1\n", encoding="utf-8")
-            (root / "native.rs").write_text("invalid rust: not executed", encoding="utf-8")
-            (root / "server.go").write_text("invalid go: not executed", encoding="utf-8")
+            (root / "native.h").write_text("invalid rust: not executed", encoding="utf-8")
+            (root / "server.hpp").write_text("invalid go: not executed", encoding="utf-8")
             (root / "view.tsx").write_text("invalid tsx: not executed", encoding="utf-8")
             report = autoport.project_candidates(root)
             self.assertEqual(report["files_scanned"], 1)
             self.assertEqual(report["coverage"]["source_files_seen"], 4)
             self.assertEqual(report["coverage"]["manual_only_files"], 3)
-            self.assertEqual({r["language"] for r in report["coverage"]["manual_only_examples"]}, {"rust","go","typescript"})
+            self.assertEqual({r["language"] for r in report["coverage"]["manual_only_examples"]}, {"c","cpp","typescript"})
             self.assertEqual([r["symbol"] for r in report["candidates"]], ["add"])
             self.assertFalse((root / ".blood-anything").exists())
 
@@ -679,10 +679,65 @@ class CapabilityInventoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             for i in range(3):
-                (root / f"code{i}.rs").write_text("unparsed", encoding="utf-8")
+                (root / f"code{i}.h").write_text("unparsed", encoding="utf-8")
             report = autoport.project_candidates(root,file_limit=2)
             self.assertTrue(report["truncated"])
             self.assertEqual(report["coverage"]["source_files_seen"], 2)
+
+
+
+class NativeFrontendTests(unittest.TestCase):
+    def test_examples_all_native_profiles_preview(self):
+        root=Path(__file__).parents[1].joinpath("examples/autoport-native").resolve()
+        report=autoport.project_candidates(root)
+        self.assertEqual(len(report["candidates"]),10)
+        for row in report["candidates"]:
+            self.assertEqual(row["status"],"eligible",row)
+            plan,fn,data=autoport.inspect(root,row["source_file"],row["symbol"])
+            self.assertFalse(plan["automatic_apply_supported"])
+            self.assertEqual(plan["target"],"native")
+            self.assertEqual(plan["source_sha256"],autoport.sha(data))
+            contract=autoport.native_contract(plan,fn,{"oracle_cmd":["oracle"]})
+            self.assertEqual(contract["functions"][0]["return_blood_type"],plan["return_type"])
+
+    def test_reject_unsafe_native_constructs(self):
+        samples={
+            "bad.c":"#define X 3\nint64_t f(int64_t x) { return x + X; }",
+            "overflow.cpp":"int64_t f(int64_t x) { return x + (2000000000 + 2000000000); }",
+            "unsafe.rs":"pub fn f(x: i64) -> i64 { return x * x * x; }",
+            "call.cs":"public static class Core { public static long F(long x) { return Math.Abs(x); } }",
+            "bad.go":"package core\nfunc F(x int64) int64 { for x > 0 { return x }; return 0 }",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve()
+            for name,source in samples.items():
+                with self.subTest(name=name):
+                    (root/name).write_text(source,encoding="utf-8")
+                    with self.assertRaises(autoport.Refusal):
+                        autoport.inspect(root,name,"F" if name.endswith((".cs",".go")) else "f")
+            self.assertFalse((root/".blood-anything").exists())
+
+    @unittest.skipUnless(shutil.which("gcc") and shutil.which("g++"),"requires actual GCC/G++")
+    def test_c_and_cpp_original_oracles_and_tamper(self):
+        examples=Path(__file__).parents[1].joinpath("examples/autoport-native")
+        for lang,suffix in (("c",".c"),("cpp",".cpp")):
+            with tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp).resolve()
+                src=root/("score"+suffix)
+                shutil.copyfile(examples/lang/("score"+suffix),src)
+                for symbol,inputs,values in (("score","[4,3]\n[-4,3]\n",[11,9]),("valid","[9]\n[-1]\n",[True,False])):
+                    plan,fn,data=autoport.inspect(root,src.name,symbol)
+                    state=root/".blood-anything/units"/plan["unit_slug"]
+                    state.mkdir(parents=True)
+                    manifest=autoport.prepare_native_oracle(root,plan,fn,data,state,90,False)
+                    proc=subprocess.run(manifest["oracle_cmd"],cwd=root,input=inputs,text=True,capture_output=True,check=True)
+                    self.assertEqual([json.loads(l)["v"] for l in proc.stdout.splitlines()],values)
+                    path=state/"autoport-oracle.json"
+                    self.assertEqual(autoport.validate_native_oracle(root,plan,path),manifest)
+                    with (state/"oracle/driver.py").open("a") as out:
+                        out.write("# changed\n")
+                    with self.assertRaises(autoport.Refusal):
+                        autoport.validate_native_oracle(root,plan,path)
 
 
 if __name__ == "__main__":

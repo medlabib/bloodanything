@@ -2,6 +2,11 @@
 
 ## Unreleased — deterministic automatic porting
 
+- P21/P22: Add closed Go, C, C++, Rust and C# integer frontends, real isolated
+  native compiler oracles, eight-profile capability discovery, evidence-bound
+  native oracle fingerprints, and a ten-function mixed native showcase.
+  Native source cut-over remains deliberately explicit/manual.
+
 - P20 security: Remove permissive HTTP CORS, block browser origins/DNS rebinding,
   require opt-in bearer authentication for non-loopback binds, validate task
   identity and project containment, and make atomic state writes use exclusively
