@@ -16,7 +16,7 @@ Inspired by `erkamyaman/rust-anything`, `blood-anything` lets engineers and AI c
 
 - [README](https://github.com/medlabib/bloodanything/blob/main/README.md): Build steps, quickstart, examples, and benchmark summary.
 - [Architecture](https://github.com/medlabib/bloodanything/blob/main/docs/architecture.md): Crate layout, 5-stage gate, anti-cheat rules, ABI, and effect replay.
-- [CLI Reference](https://github.com/medlabib/bloodanything/blob/main/docs/cli-reference.md): Subcommands (`doctor`, `analyze`, `record`, `bridge`, `gate`, `fuzz`, `bench`, `lift`, `mcp`) and flags.
+- [CLI Reference](https://github.com/medlabib/bloodanything/blob/main/docs/cli-reference.md): Subcommands (`doctor`, `analyze`, `record`, `bridge`, `audit`, `gate`, `fuzz`, `bench`, `lift`, `mcp`) and flags.
 - [MCP 2.0 & Skills](https://github.com/medlabib/bloodanything/blob/main/docs/mcp-and-skills.md): Stateless MCP `2026-07-28` server over stdio/HTTP, tasks, Cockpit UI (`ui://blood-anything/cockpit`), and live `blood guide` skills.
 - [Resource Manifest](https://raw.githubusercontent.com/medlabib/bloodanything/main/blood-resource.json): `blood-resource-v1.1.0` metadata for Blood catalogs and registries.
 

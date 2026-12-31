@@ -30,11 +30,14 @@ Advertised in `server/discover`:
 | `analyze` | `project_root` | `lang` | No | `ui://blood-anything/cockpit` |
 | `record` | `project_root`, `unit_slug` | `from_tests_cmd`, `max_cases` | Yes | None |
 | `bridge` | `project_root`, `unit_slug` | `target`, `verify` | No | None |
+| `audit` | `project_root`, `unit_slug` | — | No | None |
 | `gate` | `project_root`, `unit_slug` | `verify` | Yes | `ui://blood-anything/cockpit` |
 | `fuzz` | `project_root`, `unit_slug` | `iterations`, `shrink` | Yes | None |
 | `bench` | `project_root`, `unit_slug` | `iters`, `samples` | Yes | `ui://blood-anything/cockpit` |
 | `lift` | `project_root`, `unit_slug` | `dry_run` | No | None |
 | `cockpit` | `project_root` | `unit_slug` | No | `ui://blood-anything/cockpit` |
+
+The `audit` tool is read-only and returns structured integrity failures and receipt status without requiring Blood. An intact audit does not replace behavioral verification by `gate`.
 
 Tool execution runs on `tokio::task::spawn_blocking` so compiler and test subprocesses do not starve async workers.
 

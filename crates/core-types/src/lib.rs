@@ -667,6 +667,9 @@ pub struct LockedUnit {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GateReceipt {
     pub passed: bool,
+    /// Binds the passing receipt to its recorded evidence, wrapper and artifact.
+    #[serde(default)]
+    pub evidence_sha256: Option<String>,
     pub blood_version: String,
     pub port_blood_sha256: String,
     pub source_sha256: String,

@@ -3,13 +3,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import shutil
 import subprocess
 import time
 import urllib.request
 from pathlib import Path
 
-BIN = "/home/antigravity/blood-anything/target/debug/blood-anything"
-PYEX = "/home/antigravity/blood-anything/examples/py-json-normalizer"
+ROOT = Path(__file__).resolve().parents[1]
+BIN = os.environ.get("BLOOD_ANYTHING_BIN", str(ROOT / "target/debug/blood-anything"))
+PYEX = str(ROOT / "examples/py-json-normalizer")
 META_2026 = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
     "io.modelcontextprotocol/clientInfo": {"name": "pytest-client", "version": "1.0.0"},
@@ -106,7 +109,7 @@ def test_stdio_discover_skills_and_cockpit_with_live_blood_guide():
     # 5. JSON Schema 2020-12 & explicit project_root
     tools = resps[4]["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert {"doctor", "analyze", "record", "bridge", "gate", "fuzz", "bench", "lift", "cockpit"} == names
+    assert {"doctor", "analyze", "record", "bridge", "audit", "gate", "fuzz", "bench", "lift", "cockpit"} == names
     for t in tools:
         assert "project_root" in t["inputSchema"]["required"]
 
@@ -289,3 +292,35 @@ def test_http_tasks_input_required_and_update():
         proc.wait(timeout=5)
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
+
+
+def test_offline_audit_cli_and_mcp(tmp_path):
+    project = tmp_path / "project"
+    shutil.copytree(PYEX, project)
+    slug = "normalizer_py_normalize_record"
+    manifest = project / ".blood-anything" / "manifest.lock"
+    before = manifest.read_bytes()
+    cli = subprocess.run(
+        [BIN, "audit", str(project), slug, "--json"], capture_output=True, text=True, check=True
+    )
+    report = json.loads(cli.stdout)
+    assert report["integrity_ok"] is True
+    assert report["receipt_current"] is False
+    assert manifest.read_bytes() == before
+
+    (project / ".blood-anything" / "units" / slug / "effects.jsonl").unlink()
+    failed = subprocess.run(
+        [BIN, "audit", str(project), slug, "--json"], capture_output=True, text=True
+    )
+    assert failed.returncode == 1
+    report = json.loads(failed.stdout)
+    assert report["integrity_ok"] is False
+    assert any(f["code"] == "E_FIXTURE_TAMPERED" for f in report["failures"])
+    resps = _stdio_exchange([{
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "audit", "arguments": {
+            "project_root": str(project), "unit_slug": slug
+        }}
+    }])
+    assert resps[0]["result"]["structuredContent"] == report
+    assert manifest.read_bytes() == before

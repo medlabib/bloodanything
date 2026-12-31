@@ -45,9 +45,19 @@ blood-anything bridge <PROJECT_ROOT> <UNIT> [--target native|wasm] [--verify] [-
 - `--verify`: include the `verify.spec` dependency and template.
 - `--refresh-tests`: regenerate `port_tests.blood` after recording new cases or effects.
 
+## `audit`
+
+Read-only inspection of a registered unit's required lock entries, SHA-256 digests, fixture counts, effect spans, and receipt freshness. No compiler or artifact execution is needed.
+
+```sh
+blood-anything audit <PROJECT_ROOT> <UNIT> [--json]
+```
+
+The JSON report includes `integrity_ok`, `receipt_current`, `receipt_status` and structured failures. Exit status is 1 for invalid locked evidence, 0 for intact evidence even when a receipt is missing or stale. An intact audit is not a passing gate; inspect `receipt_current` before planning a lift.
+
 ## `gate`
 
-Runs the 5-stage Blood verification gate and saves a `GateReceipt` in `.blood-anything/manifest.lock`. Exits non-zero if any stage fails.
+Runs the 5-stage Blood verification gate and saves a `GateReceipt` in `.blood-anything/manifest.lock`. Exits non-zero if any stage fails. The previous receipt is revoked when verification starts; missing or incomplete lock evidence stops verification before compiler execution.
 
 ```sh
 blood-anything gate <PROJECT_ROOT> <UNIT> [--verify] [--release] [--json]
@@ -82,7 +92,7 @@ blood-anything bench <PROJECT_ROOT> <UNIT> [--iters <N>] [--samples <N>] [--json
 
 ## `lift`
 
-Replaces legacy function bodies once a passing `GateReceipt` exists with `fallback_rate == 0` and `shadow_mismatches == 0`. For TypeScript and JavaScript, it writes synchronous `export function` wrappers calling `callBloodSync` when `!func.is_async` and splices target line ranges so sibling code stays untouched. Rolls back atomically if the verify command fails.
+Replaces legacy function bodies once a passing `GateReceipt` exists with `fallback_rate == 0` and `shadow_mismatches == 0`. For TypeScript and JavaScript, it writes synchronous `export function` wrappers calling `callBloodSync` when `!func.is_async` and splices target line ranges so sibling code stays untouched. Checks current locked evidence and the receipt fingerprint before even a dry run. Older receipts require re-gating. Rolls back the source file atomically if the verify command fails or cannot start. Review source changes and run a verification command before production cut-over.
 
 ```sh
 blood-anything lift <PROJECT_ROOT> <UNIT> [--dry-run] [--json] [-- <VERIFY_CMD...>]

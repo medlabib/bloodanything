@@ -32,11 +32,15 @@ blood-anything/
 
 Each `blood-anything gate` run executes five checks before writing a passing `GateReceipt` into `.blood-anything/manifest.lock`:
 
-1. Lockfile and drift check. Verifies SHA-256 digests for the legacy source file, `cases.jsonl`, `effects.jsonl`, `package.blood`, `ffi_shim.blood`, `port_tests.blood`, and `port_spec_tests.blood` when present. Mismatches fail with `E_SOURCE_DRIFT`, `E_FIXTURE_TAMPERED`, or `E_HARNESS_TAMPERED`.
+1. Lockfile and drift check. Verifies SHA-256 digests for the legacy source file, `cases.jsonl`, `effects.jsonl`, `package.blood`, `ffi_shim.blood`, `port_tests.blood`, and `port_spec_tests.blood` when present. Missing lock entries, hashes or files fail closed, as do empty or miscounted fixtures and invalid effect spans. Mismatches fail with `E_SOURCE_DRIFT`, `E_FIXTURE_TAMPERED`, or `E_HARNESS_TAMPERED`; no compiler is run on a failed integrity check. The same read-only check is exposed as `audit`.
 2. Compiler and tests. Runs `blood --json check .` and `blood test` inside the unit's Blood package directory.
 3. Token-based anti-cheat scan (`crates/blood-syntax`). Reads tokenized code (skipping comments so docs do not trigger false hits) and rejects forbidden capabilities (`E_FORBIDDEN_CAP`), stub markers (`todo`, `unimplemented`, `fixme_stub`, `panic_stub`, `blood_stub`, `"NotImplemented"` -> `E_STUB_DETECTED`), and hardcoded lookup tables.
-4. Behavioral and trap replay. Builds the native `cdylib` or `wasm32-unknown-unknown` module (reusing `.ba_build_cache.sha256` when `package.blood`, `ffi_shim.blood`, `port.blood`, target, release flag, and Blood version match), replays every recorded case, and requires exact canonical equality (including `-0.0 != +0.0` float bits and error type/message matching).
+4. Behavioral and trap replay. Builds the native `cdylib` or `wasm32-unknown-unknown` module (reusing `.ba_build_cache.sha256` when `package.blood`, `ffi_shim.blood`, `port.blood`, target, release flag, Blood version, and compiled artifact digest match), replays every recorded case, and requires exact canonical equality (including `-0.0 != +0.0` float bits and error type/message matching).
 5. Optional model check (`--verify`). Runs `verify.spec` finite-state exploration from `port_spec_tests.blood` and saves `verify_status` (for example `proved`) on the `GateReceipt`.
+
+## Gate receipt lifecycle
+
+A gate attempt revokes its previous receipt before checking evidence. Recording, regenerating the bridge or tests, and retaining a new fuzz witness also revoke it. A new passing receipt binds the lock metadata, unit configuration, port, generated wrapper and compiled artifact with SHA-256. Both audit and lift recheck the locked files and receipt fingerprint; old receipts without this fingerprint require another gate. This detects local evidence drift, not malicious rewriting of the entire manifest or production traffic behavior. Do not treat it as a cryptographic signature or proof of runtime safety.
 
 ## Dual-target ABI and effect layers
 

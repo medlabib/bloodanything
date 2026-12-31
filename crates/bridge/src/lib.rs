@@ -176,6 +176,7 @@ pub fn scaffold_bridge(
         min_test_count: 0,
         gate_receipt: None,
     });
+    entry.gate_receipt = None;
     entry.package_blood_sha256 = Some(pkg_hash);
     entry.ffi_shim_sha256 = Some(shim_hash);
     entry.port_tests_sha256 = Some(tests_hash);
@@ -215,6 +216,7 @@ pub fn refresh_port_tests(
     let tests_hash = sha256_file(&tests_file)?;
     let mut lock = ManifestLock::load(project_root)?;
     if let Some(entry) = lock.units.get_mut(unit_slug) {
+        entry.gate_receipt = None;
         entry.port_tests_sha256 = Some(tests_hash);
     }
     lock.save(project_root)?;

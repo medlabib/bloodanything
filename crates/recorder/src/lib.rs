@@ -834,6 +834,7 @@ pub fn append_shrunk_case(
     let new_hash = save_cases(project_root, unit_slug, &existing)?;
     let mut lock = ManifestLock::load(project_root)?;
     if let Some(u) = lock.units.get_mut(unit_slug) {
+        u.gate_receipt = None;
         u.cases_sha256 = new_hash;
         u.case_count = existing.len();
     }
