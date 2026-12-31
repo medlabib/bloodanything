@@ -3,7 +3,7 @@
 
 use blood_anything_core::{
     ANALYSIS_FILE, AnalysisReport, AnalyzedUnit, BridgeTarget, FunctionSignature, ParamSignature,
-    SCHEMA_VERSION, SourceLang, Suitability, slugify_unit_id, state_dir, write_atomic,
+    SCHEMA_VERSION, SourceLang, Suitability, UnitConfig, load_unit_config, save_unit_config, slugify_unit_id, state_dir, write_atomic,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -20,6 +20,8 @@ pub enum AnalyzerError {
     TreeSitter(String),
     #[error("core error: {0}")]
     Core(#[from] blood_anything_core::CoreError),
+    #[error("unit registration: {0}")]
+    Registration(String),
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
 }
@@ -178,6 +180,38 @@ pub fn analyze_project(
     let json = serde_json::to_string_pretty(&report)?;
     write_atomic(&out_path, json.as_bytes())?;
     Ok(report)
+}
+
+/// Resolve a unique analyzed unit and persist its configuration. Shared by CLI and MCP.
+pub fn register_unit(root: &Path, reference: &str) -> Result<UnitConfig, AnalyzerError> {
+    let path = state_dir(root).join(ANALYSIS_FILE);
+    let report = if path.exists() {
+        serde_json::from_slice::<AnalysisReport>(&fs::read(path)?)?
+    } else if let Ok(cfg) = load_unit_config(root, reference) {
+        return Ok(cfg);
+    } else {
+        analyze_project(root, None, None)?
+    };
+    let exact: Vec<_> = report.units.iter().filter(|u|u.unit_id == reference).collect();
+    let matches: Vec<_> = if !exact.is_empty() { exact } else {
+        report.units.iter().filter(|u|u.slug==reference || u.symbol==reference).collect()
+    };
+    let found = match matches.as_slice() {
+        [found] => *found,
+        [] => return load_unit_config(root, reference).map_err(|_|AnalyzerError::Registration(format!("unit {reference} not found; run analyze"))),
+        _ => return Err(AnalyzerError::Registration(format!("ambiguous unit {reference}; use the full unit_id"))),
+    };
+    if let Ok(cfg) = load_unit_config(root, &found.slug) {
+        if cfg.unit_id != found.unit_id {
+            return Err(AnalyzerError::Registration("unit slug collision; choose a unique identifier".into()));
+        }
+        return Ok(cfg);
+    }
+    let config = UnitConfig { unit_id:found.unit_id.clone(),slug:found.slug.clone(),lang:found.lang,source_file:found.file.clone(),
+        symbol:found.symbol.clone(),target:found.recommended_target,functions:found.functions.clone(),detected_effects:found.detected_effects.clone(),
+        legacy_loc:found.loc,bridge_artifact:None,wrapper_file:None,is_stateful:found.functions.iter().any(|f|f.is_method) };
+    save_unit_config(root,&config)?;
+    Ok(config)
 }
 
 fn should_skip_dir(name: &str) -> bool {

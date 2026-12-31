@@ -1,0 +1,92 @@
+//! Read-only migration planning. Never execute a legacy project or its compiler here.
+use blood_anything_core::{AnalysisReport, ManifestLock, Suitability, UnitConfig, ANALYSIS_FILE,
+    blood_pkg_dir, load_unit_config, sha256_file, state_dir, unit_dir, units_dir};
+use blood_anything_gate::audit_unit;
+use serde_json::{Value,json};
+use std::{collections::{BTreeMap,BTreeSet}, fs, path::Path};
+
+pub fn plan_project(root: &Path, limit: usize) -> Result<Value,String> {
+    if !root.is_dir() { return Err("project root must be an existing directory".into()); }
+    let analysis_path=state_dir(root).join(ANALYSIS_FILE);
+    let analysis: Option<AnalysisReport> = if analysis_path.exists() {
+        Some(serde_json::from_slice(&fs::read(analysis_path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?)
+    } else {None};
+    let lock=ManifestLock::load(root).map_err(|e|e.to_string())?;
+    let mut ordered=Vec::new();
+    let mut seen=BTreeSet::new();
+    if let Some(ref a)=analysis { for u in &a.units { if seen.insert(u.slug.clone()) {ordered.push(u.slug.clone());} } }
+    for slug in lock.units.keys() { if seen.insert(slug.clone()) {ordered.push(slug.clone());} }
+    if let Ok(entries)=fs::read_dir(units_dir(root)) {
+        let mut names:Vec<_>=entries.flatten().filter(|e|e.file_type().is_ok_and(|t|t.is_dir()))
+            .filter_map(|e|e.file_name().into_string().ok()).collect();
+        names.sort();
+        for slug in names {if seen.insert(slug.clone()) {ordered.push(slug);}}
+    }
+    let mut counts:BTreeMap<String,usize>=BTreeMap::new();
+    let mut rows=Vec::new();
+    for slug in ordered {
+        let candidate=analysis.as_ref().and_then(|a|a.units.iter().find(|u|u.slug==slug));
+        let cfg=load_unit_config(root,&slug).ok();
+        let entry=lock.units.get(&slug);
+        let audit=cfg.as_ref().and_then(|_|audit_unit(root,&slug).ok());
+        let receipt_current=audit.as_ref().is_some_and(|a|a.receipt_current);
+        let cases=entry.map_or(0,|l|l.case_count);
+        let source_current=cfg.as_ref().zip(entry).is_some_and(|(u,l)|sha256_file(&root.join(&u.source_file)).is_ok_and(|h|h==l.source_sha256));
+        let bridged=cfg.as_ref().is_some_and(|u|u.wrapper_file.as_ref().is_some_and(|p|root.join(p).is_file()))
+            && blood_pkg_dir(root,&slug).join("port.blood").is_file();
+        let (status,next,reason)=if unit_dir(root,&slug).join("lift-backup.json").exists() {
+            ("lifted_or_recovery","rollback","review backup and source before any further migration")
+        } else if cfg.is_none() {
+            if candidate.is_some_and(|u|matches!(u.suitability,Suitability::Blocked|Suitability::Keep)) {
+                ("review","manual_review","candidate is blocked or recommended to stay legacy")
+            } else if candidate.is_some() {("candidate","register","register an analyzed unit")}
+            else {("invalid","manual_review","unit config is missing or invalid")}
+        } else if cases==0 || !source_current {
+            ("needs_record","record","record non-empty legacy behavior against current source")
+        } else if !bridged || entry.is_some_and(|l|l.ffi_shim_sha256.is_none() || l.port_tests_sha256.is_none()) {
+            ("recorded","bridge","generate locked harness and implement the port")
+        } else if !audit.as_ref().is_some_and(|a|a.integrity_ok) {
+            ("invalid_evidence","audit","review exact integrity failures; repair deliberately")
+        } else if !receipt_current {
+            ("needs_gate","gate","verify the current port and compiled artifact")
+        } else {
+            ("verified","fuzz","current receipt; run differential fuzz and benchmark before planning lift")
+        };
+        *counts.entry(status.to_string()).or_default()+=1;
+        let config:Option<&UnitConfig>=cfg.as_ref();
+        let artifact_bytes=config.and_then(|u|u.bridge_artifact.as_ref()).and_then(|p|fs::metadata(root.join(p)).ok()).map(|m|m.len());
+        let dependencies:Vec<_>=candidate.map(|u|u.internal_callees.iter().filter_map(|name|
+            analysis.as_ref()?.units.iter().find(|other|other.symbol==*name && other.slug!=slug).map(|o|o.slug.clone())
+        ).collect()).unwrap_or_default();
+        rows.push(json!({
+            "slug":slug,"symbol":config.map(|u|u.symbol.as_str()).or_else(||candidate.map(|u|u.symbol.as_str())),
+            "lang":config.map(|u|u.lang).or_else(||candidate.map(|u|u.lang)),
+            "target":config.map(|u|u.target).or_else(||candidate.map(|u|u.recommended_target)),
+            "suitability":candidate.map(|u|u.suitability),"score":candidate.map(|u|u.score),
+            "dependency_candidates":dependencies,"batch_recommended":candidate.is_some_and(|u|u.batch_recommended),
+            "status":status,"next_tool":next,"reason":reason,
+            "constraints":{"recorded_cases":cases,"required_test_count":entry.map_or(0,|l|l.min_test_count),
+                "artifact_bytes":artifact_bytes,"source_current":source_current,"receipt_current":receipt_current,
+                "integrity_ok":audit.as_ref().map(|a|a.integrity_ok)},
+            "audit_failures":audit.map(|a|a.failures).unwrap_or_default(),
+        }));
+    }
+    let total=rows.len();
+    rows.truncate(limit.clamp(1,500));
+    Ok(json!({"project_root":root.display().to_string(),"analysis_available":analysis.is_some(),"unit_count":total,
+        "status_counts":counts,"units":rows,"next_tool":if total==0 {"analyze"} else {"inspect_units"},
+        "notes":["Dependency matches are advisory, not a proven call graph.","A current gate receipt is not a field-traffic measurement."]}))
+}
+
+#[cfg(test)] mod tests {
+    use super::*;
+    #[test] fn checked_in_example_is_not_reported_as_current() {
+        let root=Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/py-json-normalizer");
+        let p=plan_project(&root,20).unwrap();
+        let rows=p["units"].as_array().unwrap();
+        let unit=rows.iter().find(|u|u["slug"]=="normalizer_py_normalize_record").unwrap();
+        assert_eq!(unit["status"],"needs_gate");
+        assert_eq!(unit["constraints"]["recorded_cases"],6);
+        assert_eq!(unit["constraints"]["receipt_current"],false);
+    }
+}

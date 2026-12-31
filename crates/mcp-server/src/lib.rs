@@ -17,7 +17,9 @@ use axum::{
     response::IntoResponse,
     routing::post,
 };
-use blood_anything_analyzer::analyze_project;
+use blood_anything_analyzer::{analyze_project, register_unit};
+mod plan;
+pub use plan::plan_project;
 use blood_anything_bridge::scaffold_bridge;
 use blood_anything_core::{
     BridgeTarget, SourceLang, load_unit_config, read_to_string, sha256_bytes, tasks_dir,
@@ -555,6 +557,15 @@ impl McpServerState {
                     None,
                 ))
             }
+            "plan" => {
+                let limit=args.get("limit").and_then(Value::as_u64).unwrap_or(50).min(500) as usize;
+                let report=plan_project(&root,limit)?;
+                Ok((json!({"resultType":"complete","content":[{"type":"text","text":format!("Migration plan: {} units",report["unit_count"])}],"structuredContent":report,"_meta":{"ui":{"resourceUri":COCKPIT_URI}}}),None))
+            }
+            "register" => {
+                let unit=register_unit(&root,req_str(args,"unit_slug")?).map_err(|e|e.to_string())?;
+                Ok((json!({"resultType":"complete","content":[{"type":"text","text":format!("Registered {}",unit.slug)}],"structuredContent":unit}),None))
+            }
             "record" => {
                 let slug = req_str(args, "unit_slug")?;
                 let cmd_vec: Option<Vec<String>> = args
@@ -945,6 +956,10 @@ fn tool_definitions() -> Vec<Value> {
                 }
             }
         }),
+        json!({"name":"plan","description":"Read-only migration ledger with current evidence, constraints, dependency hints, and next tool. Does not run code.",
+            "annotations":{"readOnlyHint":true},"inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":500}},"required":["project_root"]}}),
+        json!({"name":"register","description":"Register a unique analyzed unit before recording; use full unit_id if ambiguous.",
+            "inputSchema":{"type":"object","properties":{"project_root":{"type":"string"},"unit_slug":{"type":"string"}},"required":["project_root","unit_slug"]}}),
         json!({
             "name": "record",
             "description": "Record legacy tests, outputs, errors, and effect traces locked in manifest.lock.",
@@ -1308,6 +1323,6 @@ mod tests {
             .handle_rpc(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }))
             .await
             .unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 11);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 13);
     }
 }

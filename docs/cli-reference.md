@@ -23,6 +23,15 @@ blood-anything analyze [PROJECT_ROOT] [--lang python|typescript|javascript|go] [
 
 - `PROJECT_ROOT` defaults to `.`.
 
+## `plan` and `register`
+
+```sh
+blood-anything plan <PROJECT_ROOT> [--limit 50]
+blood-anything register <PROJECT_ROOT> <UNIT_SLUG_OR_ID>
+```
+
+Plan returns a read-only JSON migration ledger, current evidence constraints, advisory dependency candidates, and the recommended next tool. Register persists a selected candidate; ambiguous symbols are rejected. Neither executes legacy code.
+
 ## `record`
 
 Captures inputs, return values, thrown errors, and effect traces (`Fs`, `Clock`, `Random`, `Env`) into JSONL fixtures pinned in `manifest.lock`.

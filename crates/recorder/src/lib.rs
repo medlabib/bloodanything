@@ -72,6 +72,9 @@ pub fn record_unit(opts: RecordOptions<'_>) -> Result<RecordResult, RecorderErro
         effects.extend(e);
     }
 
+    if cases.is_empty() {
+        return Err(RecorderError::Failed("no cases collected; existing recorded evidence was not overwritten".into()));
+    }
     // Detect newly observed effects and persist back into unit config.
     let mut updated_unit = unit.clone();
     for ev in &effects {

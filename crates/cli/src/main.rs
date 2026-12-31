@@ -1,13 +1,12 @@
 use anyhow::{Context, Result};
-use blood_anything_analyzer::analyze_project;
+use blood_anything_analyzer::{analyze_project, register_unit};
 use blood_anything_bridge::{refresh_port_tests, scaffold_bridge};
 use blood_anything_core::{
-    ANALYSIS_FILE, AnalysisReport, BridgeTarget, DOCTOR_FILE, SourceLang, UnitConfig,
-    save_unit_config, state_dir, write_atomic,
+    BridgeTarget, DOCTOR_FILE, SourceLang, state_dir, write_atomic,
 };
 use blood_anything_fuzzer::{run_bench, run_fuzz, run_lift, run_rollback};
 use blood_anything_gate::{audit_unit, run_gate};
-use blood_anything_mcp::{McpServerState, run_http, run_stdio};
+use blood_anything_mcp::{McpServerState, plan_project, run_http, run_stdio};
 use blood_anything_recorder::{RecordOptions, record_unit};
 use blood_anything_toolchain::{BloodToolchain, missing_toolchain_matrix};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -83,6 +82,10 @@ enum Commands {
         #[arg(last = true)]
         cmd: Vec<String>,
     },
+    /// Read migration status and recommended next actions without changing the project
+    Plan { #[arg(default_value=".")] project_root: PathBuf, #[arg(long,default_value_t=50)] limit: usize },
+    /// Register an unambiguous analyzed unit for recording
+    Register { project_root: PathBuf, unit: String },
     /// Captures I/O, errors, & effect traces into lockfile-pinned fixtures
     Record {
         project_root: PathBuf,
@@ -259,6 +262,8 @@ async fn main() -> Result<()> {
                 }
             }
         }
+        Commands::Plan {project_root,limit} => { println!("{}", serde_json::to_string_pretty(&plan_project(&project_root,limit).map_err(anyhow::Error::msg)?)?); }
+        Commands::Register {project_root,unit} => { println!("{}", serde_json::to_string_pretty(&register_unit(&project_root,&unit)?)?); }
         Commands::Record {
             project_root,
             unit,
@@ -475,37 +480,6 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-/// Ensures `unit.json` exists for a given unit slug or `unit_id` from `analysis.json`.
 fn ensure_unit_registered(project_root: &Path, unit_ref: &str) -> Result<String> {
-    if let Ok(cfg) = blood_anything_core::load_unit_config(project_root, unit_ref) {
-        return Ok(cfg.slug);
-    }
-    let analysis_path = state_dir(project_root).join(ANALYSIS_FILE);
-    let report = if analysis_path.exists() {
-        serde_json::from_str::<AnalysisReport>(&std::fs::read_to_string(&analysis_path)?)?
-    } else {
-        analyze_project(project_root, None, None)?
-    };
-    let found = report
-        .units
-        .iter()
-        .find(|u| u.slug == unit_ref || u.unit_id == unit_ref || u.symbol == unit_ref)
-        .with_context(|| format!("unit `{unit_ref}` not found in analysis.json"))?;
-
-    let cfg = UnitConfig {
-        unit_id: found.unit_id.clone(),
-        slug: found.slug.clone(),
-        lang: found.lang,
-        source_file: found.file.clone(),
-        symbol: found.symbol.clone(),
-        target: found.recommended_target,
-        functions: found.functions.clone(),
-        detected_effects: found.detected_effects.clone(),
-        legacy_loc: found.loc,
-        bridge_artifact: None,
-        wrapper_file: None,
-        is_stateful: found.functions.iter().any(|f| f.is_method),
-    };
-    save_unit_config(project_root, &cfg)?;
-    Ok(cfg.slug)
+    Ok(register_unit(project_root, unit_ref)?.slug)
 }

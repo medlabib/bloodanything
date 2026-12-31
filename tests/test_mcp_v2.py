@@ -109,7 +109,7 @@ def test_stdio_discover_skills_and_cockpit_with_live_blood_guide():
     # 5. JSON Schema 2020-12 & explicit project_root
     tools = resps[4]["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert {"doctor", "analyze", "record", "bridge", "audit", "gate", "fuzz", "bench", "lift", "rollback", "cockpit"} == names
+    assert {"doctor", "analyze", "plan", "register", "record", "bridge", "audit", "gate", "fuzz", "bench", "lift", "rollback", "cockpit"} == names
     for t in tools:
         assert "project_root" in t["inputSchema"]["required"]
 
