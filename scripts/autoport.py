@@ -31,6 +31,8 @@ PROFILE = "python-int32-v1"
 VERSION = 1
 MAX_PARAMS = 6
 MAX_SOURCE = 1_000_000
+MAX_STATIC_ITEMS = 32
+MAX_LOWERED_STATEMENTS = 1024
 
 
 class Refusal(Exception):
@@ -59,14 +61,129 @@ def integer_literal(value, node):
     return f"({value}i64)" if value < 0 else f"{value}i64"
 
 
+class StaticCollection:
+    """Compile-time shape with immutable SSA snapshots of scalar elements."""
+    def __init__(self, items):
+        self.items = tuple(items)
+
+
+def literal_int(node):
+    if isinstance(node, ast.Constant) and type(node.value) is int:
+        return node.value
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        n = literal_int(node.operand)
+        return -n if isinstance(node.op, ast.USub) else n
+    fail(node, "expected a statically known integer literal")
+
+
+def module_bindings(tree):
+    """Conservative binding scan, including nested scopes and wildcard imports."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            names.add(node.id)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.arg):
+            names.add(node.arg)
+        elif isinstance(node, ast.alias):
+            names.add(node.asname or node.name.split(".")[0])
+        elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
+            names.add(node.name)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            names.add(node.rest)
+    return names
+
+
 class Translator:
     """Small typed lowering, no eval and no fixture-dependent code generation."""
 
-    def __init__(self, fn):
+    def __init__(self, fn, shadowed=()):
         self.fn = fn
         self.local_counter = 0
         self.nodes = 0
+        self.statement_count = 0
         self.result_type = "i64"
+        self.shadowed = set(shadowed)
+        self.builtin_guards = set()
+        self.helpers = {}
+        self.in_helper = False
+
+    def builtin(self, name, node):
+        if self.in_helper or name in self.shadowed or "*" in self.shadowed:
+            fail(node, f"potentially shadowed or unsupported builtin {name}")
+        self.builtin_guards.add(name)
+
+    def bind(self, pair, output, indent):
+        code, bounds = pair
+        local = f"ba_local_{self.local_counter}"
+        self.local_counter += 1
+        output.append(f"{indent}let {local} = {code}")
+        return local, bounds
+
+    def collection(self, node, env):
+        if isinstance(node, ast.Name) and isinstance(env.get(node.id), StaticCollection):
+            return env[node.id]
+        if isinstance(node, (ast.List, ast.Tuple)):
+            if len(node.elts) > MAX_STATIC_ITEMS:
+                fail(node, "literal collection exceeds static item budget")
+            return StaticCollection(self.expr(item, env) for item in node.elts)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "range":
+            self.builtin("range", node)
+            if node.keywords or not 1 <= len(node.args) <= 3:
+                fail(node, "range requires one to three integer literals")
+            values = [literal_int(a) for a in node.args]
+            for value in values:
+                checked(value, value, node)
+            try:
+                seq = range(*values)
+                if len(seq) > MAX_STATIC_ITEMS:
+                    fail(node, "range exceeds static item budget")
+            except (ValueError, OverflowError):
+                fail(node, "invalid or excessive constant range")
+            return StaticCollection((integer_literal(n, node), (n, n)) for n in seq)
+        fail(node, "only fixed literal collections and constant range are supported")
+
+    def snapshot(self, collection, output, indent):
+        return StaticCollection(self.bind(pair, output, indent) for pair in collection.items)
+
+    def binary(self, node, op_node, a, ab, b, bb):
+        if ab is None or bb is None:
+            fail(node, "arithmetic requires exact integer operands")
+        l, h = ab
+        r, s = bb
+        if isinstance(op_node, ast.Add):
+            op, bounds = "+", (l + r, h + s)
+        elif isinstance(op_node, ast.Sub):
+            op, bounds = "-", (l - s, h - r)
+        elif isinstance(op_node, ast.Mult):
+            products = [l * r, l * s, h * r, h * s]
+            op, bounds = "*", (min(products), max(products))
+        elif isinstance(op_node, ast.FloorDiv) and l >= 0 and r > 0:
+            op, bounds = "/", (l // s, h // r)
+        else:
+            fail(node, "unsupported arithmetic (division needs proven nonnegative numerator and positive divisor)")
+        if len(a) + len(b) > 40000:
+            fail(node, "arithmetic expression expansion budget exceeded")
+        return f"({a} {op} {b})", checked(*bounds, node)
+
+    def define_helper(self, node, env, depth, in_loop):
+        args = node.args
+        if (depth != 1 or in_loop or node.name in env or node.name in self.helpers
+                or node.decorator_list or args.posonlyargs or args.kwonlyargs or args.vararg
+                or args.kwarg or args.defaults or args.kw_defaults or getattr(node, "type_params", [])
+                or node.returns is not None or any(a.annotation is not None for a in args.args)
+                or len(args.args) > MAX_PARAMS or len(node.body) != 1
+                or not isinstance(node.body[0], ast.Return) or node.body[0].value is None):
+            fail(node, "local helper must be an unannotated direct single-return function without closures")
+        # No free names, calls, nested scopes, or collection creation through the helper.
+        allowed = {a.arg for a in args.args}
+        for part in ast.walk(node.body[0].value):
+            if isinstance(part, ast.Name) and part.id not in allowed:
+                fail(node, "local helper captures a free name")
+            if isinstance(part, (ast.Call, ast.Lambda, ast.NamedExpr, ast.comprehension)):
+                fail(node, "nested calls, closures and assignment expressions are unsupported in helpers")
+        self.helpers[node.name] = node
 
     def refine(self, node, env, truth):
         """Narrow simple comparisons against integer constants on a branch."""
@@ -98,7 +215,8 @@ class Translator:
             value = -b.operand.value
         else:
             return env
-        if not isinstance(a, ast.Name) or a.id not in env or env[a.id][1] is None:
+        if (not isinstance(a, ast.Name) or a.id not in env
+                or isinstance(env[a.id], StaticCollection) or env[a.id][1] is None):
             return env
         if not truth:
             op = {ast.Lt:ast.GtE, ast.LtE:ast.Gt, ast.Gt:ast.LtE, ast.GtE:ast.Lt,
@@ -137,7 +255,41 @@ class Translator:
         if isinstance(node, ast.Constant) and type(node.value) is bool:
             return ("true" if node.value else "false"), None
         if isinstance(node, ast.Name) and node.id in env:
+            if isinstance(env[node.id], StaticCollection):
+                fail(node, "collection values are only supported by indexing, len or iteration")
             return env[node.id]
+        if isinstance(node, ast.Subscript):
+            items = self.collection(node.value, env).items
+            index = literal_int(node.slice)
+            if not -len(items) <= index < len(items):
+                fail(node, "constant collection index is out of bounds")
+            return items[index]
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            name = node.func.id
+            if name == "len":
+                self.builtin(name, node)
+                if len(node.args) != 1 or node.keywords:
+                    fail(node, "len requires one fixed collection")
+                n = len(self.collection(node.args[0], env).items)
+                return integer_literal(n, node), (n, n)
+            if name in self.helpers and name not in env and not self.in_helper:
+                helper = self.helpers[name]
+                if node.keywords or len(node.args) != len(helper.args.args):
+                    fail(node, "local helper requires exact positional arguments")
+                values = [self.expr(arg, env) for arg in node.args]
+                # Arguments are pure, total scalar expressions proven i64/bool;
+                # substitution can duplicate expressions but not effects.
+                local_env = {arg.arg: value for arg, value in zip(helper.args.args, values)}
+                self.in_helper = True
+                try:
+                    code, bounds = self.expr(helper.body[0].value, local_env)
+                    # Bound expansion size even when helpers repeatedly duplicate expressions.
+                    if len(code) > 40000:
+                        fail(node, "inlined helper expression budget exceeded")
+                    return code, bounds
+                finally:
+                    self.in_helper = False
+            fail(node, "only fixed-collection len and direct local helpers are supported")
         if isinstance(node, ast.UnaryOp):
             if isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant) and type(node.operand.value) is int:
                 value = -node.operand.value
@@ -153,22 +305,7 @@ class Translator:
         if isinstance(node, ast.BinOp):
             a, ab = self.expr(node.left, env)
             b, bb = self.expr(node.right, env)
-            if ab is None or bb is None:
-                fail(node, "arithmetic requires exact integer operands")
-            l, h = ab
-            r, s = bb
-            if isinstance(node.op, ast.Add):
-                op, bounds = "+", (l + r, h + s)
-            elif isinstance(node.op, ast.Sub):
-                op, bounds = "-", (l - s, h - r)
-            elif isinstance(node.op, ast.Mult):
-                products = [l * r, l * s, h * r, h * s]
-                op, bounds = "*", (min(products), max(products))
-            elif isinstance(node.op, ast.FloorDiv) and l >= 0 and r > 0:
-                op, bounds = "/", (l // s, h // r)
-            else:
-                fail(node, "unsupported arithmetic (division needs proven nonnegative numerator and positive divisor)")
-            return f"({a} {op} {b})", checked(*bounds, node)
+            return self.binary(node, node.op, a, ab, b, bb)
         if isinstance(node, ast.Compare):
             all_nodes = [node.left, *node.comparators]
             values = [self.expr(item, env) for item in all_nodes]
@@ -187,47 +324,81 @@ class Translator:
             return "(" + op.join(code for code, _ in values) + ")", None
         fail(node, f"unsupported expression {type(node).__name__}")
 
-    def statements(self, statements, env, depth=1):
+    def statements(self, statements, env, depth=1, protected=frozenset(), in_loop=False):
         indent = "    " * depth
         output = []
         terminal = False
         for node in statements:
+            self.statement_count += 1
+            if self.statement_count > MAX_LOWERED_STATEMENTS:
+                fail(node, "lowered statement budget exceeded")
             if terminal:
                 fail(node, "unreachable code is not in the supported subset")
             if isinstance(node, ast.Return):
+                if in_loop:
+                    fail(node, "return inside a statically unrolled loop is unsupported")
                 if node.value is None:
                     fail(node, "implicit None return")
                 output.extend(self.return_lines(node.value, env, depth))
                 terminal = True
             elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
                 name = node.targets[0].id
-                if name in env:
-                    fail(node, "reassignment is not yet supported")
-                code, bounds = self.expr(node.value, env)
-                local = f"ba_local_{self.local_counter}"
-                self.local_counter += 1
-                env[name] = (local, bounds)
-                output.append(f"{indent}let {local} = {code}")
+                if name in protected or name in self.helpers:
+                    fail(node, "branch writes to outer bindings and helper rebindings are unsupported")
+                if isinstance(node.value, (ast.List, ast.Tuple)) or (
+                        isinstance(node.value, ast.Name) and isinstance(env.get(node.value.id), StaticCollection)):
+                    env[name] = self.snapshot(self.collection(node.value, env), output, indent)
+                else:
+                    env[name] = self.bind(self.expr(node.value, env), output, indent)
+            elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
+                name = node.target.id
+                if name not in env or name in protected or name in self.helpers or isinstance(env[name], StaticCollection):
+                    fail(node, "augmented assignment needs a known scalar local outside protected branches")
+                a, ab = env[name]
+                b, bb = self.expr(node.value, env)
+                env[name] = self.bind(self.binary(node, node.op, a, ab, b, bb), output, indent)
+            elif isinstance(node, ast.For) and isinstance(node.target, ast.Name):
+                name = node.target.id
+                if node.orelse or name in protected or name in self.helpers:
+                    fail(node, "loop else or protected loop target is unsupported")
+                # Even an empty loop makes its body names local in Python. Reject syntactically
+                # unsupported control/effects there as well, rather than silently accepting them.
+                if any(isinstance(n, (ast.Return, ast.Break, ast.Continue, ast.Yield, ast.YieldFrom,
+                                      ast.Global, ast.Nonlocal, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                       for stmt in node.body for n in ast.walk(stmt)):
+                    fail(node, "loop control transfer or nested scope is unsupported")
+                iterable = self.snapshot(self.collection(node.iter, env), output, indent)
+                for value in iterable.items:
+                    env[name] = value
+                    body, done = self.statements(node.body, env, depth, protected, True)
+                    if done:
+                        fail(node, "loop body cannot terminate the function")
+                    output.extend(body)
+            elif isinstance(node, ast.FunctionDef):
+                self.define_helper(node, env, depth, in_loop)
             elif isinstance(node, ast.If):
                 condition, bounds = self.expr(node.test, env)
                 if bounds is not None:
                     fail(node, "condition must be an explicit boolean comparison")
                 yes_env = self.refine(node.test, env, True)
                 no_env = self.refine(node.test, env, False)
-                yes, yes_returns = self.statements(node.body, yes_env.copy(), depth + 1)
+                outer = protected | frozenset(env)
+                yes, yes_returns = self.statements(node.body, yes_env.copy(), depth + 1, outer, in_loop)
                 output.extend([f"{indent}if {condition} {{", *yes, f"{indent}}}"])
                 no_returns = False
                 if node.orelse:
-                    no, no_returns = self.statements(node.orelse, no_env.copy(), depth + 1)
+                    no, no_returns = self.statements(node.orelse, no_env.copy(), depth + 1, outer, in_loop)
                     output[-1] += " else {"
                     output.extend([*no, f"{indent}}}"])
                 terminal = yes_returns and no_returns
                 # After an early return only the opposite branch can reach
                 # later statements. Branch-local bindings do not escape.
                 if yes_returns and not no_returns:
-                    env = no_env
+                    env.clear()
+                    env.update(no_env)
                 elif no_returns and not yes_returns:
-                    env = yes_env
+                    env.clear()
+                    env.update(yes_env)
             else:
                 fail(node, f"unsupported statement {type(node).__name__}")
         return output, terminal
@@ -255,6 +426,8 @@ class Translator:
         lines, terminal = self.statements(body, env)
         if not terminal:
             fail(fn, "not all paths return an integer")
+        if sum(map(len, lines)) > 250000:
+            fail(fn, "generated source budget exceeded")
         signature = ", ".join(f"ba_arg_{i}: i64" for i in range(len(args.args)))
         return f"fn ba_core({signature}) -> {self.result_type} {{\n" + "\n".join(lines) + "\n}\n"
 
@@ -344,7 +517,7 @@ def inspect(root, source, symbol):
                or (isinstance(n, ast.alias) and (n.asname or n.name.split(".")[0]) in (symbol, "*"))
                for n in ast.walk(stmt)):
             raise Refusal("symbol may be rebound outside its declaration")
-    translator = Translator(fn)
+    translator = Translator(fn, module_bindings(tree))
     core = translator.lower()
     relative = file.relative_to(root).as_posix()
     unit_id = f"{relative}::{symbol}"
@@ -353,7 +526,7 @@ def inspect(root, source, symbol):
     port = port_source(slug, symbol, len(params), core, translator.result_type)
     return ({"supported": True, "profile": PROFILE, "unit_id": unit_id, "unit_slug": slug,
              "source_file": relative, "source_sha256": sha(data), "symbol": symbol,
-             "parameters": params, "return_type": translator.result_type, "domain": {"min": MIN_INPUT, "max": MAX_INPUT},
+             "parameters": params, "builtin_guards": sorted(translator.builtin_guards), "return_type": translator.result_type, "domain": {"min": MIN_INPUT, "max": MAX_INPUT},
              "generated_sha256": sha(port.encode()), "generated_port": port,
              "outside_domain": "legacy fallback after guarded apply",
              "proof_scope": "range analysis of supported integer expressions; not formal functional equivalence"},
@@ -434,6 +607,9 @@ def guarded_source(data, fn, plan, wrapper):
     # The environment switch permits explicit rollback to the old runtime path without edits.
     cond = " and ".join(f"{alias}_bi.type({p}) is {alias}_bi.int and {MIN_INPUT} <= {p} <= {MAX_INPUT}"
                         for p in plan["parameters"])
+    for name in plan.get("builtin_guards", []):
+        require(name in ("len", "range"), "unknown builtin guard")
+        cond += f' and {alias}_bi.globals().get("{name}", {alias}_bi.{name}) is {alias}_bi.{name}'
     args = ", ".join(plan["parameters"])
     newline = "\r\n" if lines[line].endswith("\r\n") else "\n"
     guard = [

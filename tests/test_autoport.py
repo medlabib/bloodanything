@@ -54,7 +54,7 @@ class AutoPortTests(unittest.TestCase):
             "def weighted(x: int, y: int) -> int:\n    return x and y\n",
             "def weighted(x: int, y: int) -> int:\n    return abs(x)\n",
             "def weighted(x: int, y: int) -> int:\n    if x > 0:\n        return x\n",
-            "def weighted(x: int, y: int) -> int:\n    x = y\n    return x\n",
+            "def weighted(x: int, y: int) -> int:\n    if x > 0:\n        y = x\n    return y\n",
             "def weighted(x: int, y: int) -> int:\n    if x > 0:\n        z = y\n    return z\n",
             "def weighted(x: int, y: int=5) -> int:\n    return x\n",
             "def weighted(x: int, y: int) -> int:\n    return x\nweighted = lambda x, y: y\n",
@@ -83,6 +83,60 @@ class AutoPortTests(unittest.TestCase):
             self.plan()
         self.file.write_text("def weighted(x: int, y: int) -> int:\n    return x // y if x >= 0 and y > 0 else -1\n")
         self.assertTrue(self.plan()[0]["supported"])
+
+    def test_static_loop_and_rebinding(self):
+        self.file.write_text("def weighted(x: int, y: int) -> int:\n    total = x\n    for i in range(1, 4):\n        total += i * y\n    return total\n")
+        plan, _, _ = self.plan()
+        self.assertEqual(plan["builtin_guards"], ["range"])
+        self.assertIn("ba_local_", plan["generated_port"])
+        self.assertIn("3i64", plan["generated_port"])
+        self.assertNotIn("for ", plan["generated_port"])
+
+    def test_collection_snapshot_and_nested_helper(self):
+        self.file.write_text("def weighted(x: int, y: int) -> int:\n    def twice(v):\n        return v * 2\n    values = [x, y, twice(x)]\n    x = y\n    total = values[-1]\n    for v in values:\n        total += v\n    return total + len(values)\n")
+        p, _, _ = self.plan()
+        self.assertEqual(p["builtin_guards"], ["len"])
+        self.assertIn("ba_arg_0 * 2i64", p["generated_port"])
+        self.assertIn("ba_local_0", p["generated_port"])
+
+    def test_zero_iteration_and_nested_loops(self):
+        self.file.write_text("def weighted(x: int, y: int) -> int:\n    n = x\n    for i in range(0):\n        n += 1\n    for a in (1, 2):\n        for b in (3, 4):\n            n += a * b\n    return n\n")
+        p, _, _ = self.plan()
+        self.assertTrue(p["supported"])
+        self.assertIn("4i64", p["generated_port"])
+
+    def test_static_loop_and_helper_refusal_boundaries(self):
+        bodies = [
+            "    n = 0\n    for i in range(x):\n        n += i\n    return n",
+            "    n = 0\n    for i in range(33):\n        n += i\n    return n",
+            "    n = x\n    for i in (1, 2):\n        n *= y\n    return n",
+            "    n = 0\n    for i in (1, 2):\n        break\n    return n",
+            "    n = 0\n    for i in (1, 2):\n        if x > 0:\n            n += y\n    return n",
+            "    values = [x, y]\n    values[0] = 4\n    return values[0]",
+            "    values = [x, y]\n    return values[x]",
+            "    values = [x, y]\n    return values[2]",
+            "    def helper(v):\n        return x + v\n    return helper(y)",
+            "    def helper(v):\n        return helper(v)\n    return helper(y)",
+            "    def helper(v: int):\n        return v\n    return helper(y)",
+            "    range = y\n    for i in range(2):\n        x += i\n    return x",
+        ]
+        for body in bodies:
+            with self.subTest(body=body):
+                self.file.write_text("def weighted(x: int, y: int) -> int:\n" + body + "\n")
+                with self.assertRaises(autoport.Refusal):
+                    self.plan()
+        self.file.write_text("range = lambda n: (100,)\ndef weighted(x: int, y: int) -> int:\n    for i in range(2):\n        x += i\n    return x\n")
+        with self.assertRaises(autoport.Refusal):
+            self.plan()
+
+    def test_builtin_shadow_guard_keeps_original_runtime_behavior(self):
+        self.file.write_text("def weighted(x: int, y: int) -> int:\n    for i in range(2):\n        x += i * y\n    return x\n")
+        plan, fn, original = self.plan()
+        wrapper = self.make_wrapper(plan)
+        command = ("import math_core as m; assert m.weighted(2,3)==1234567; "
+                   "m.range=lambda n: (4,); assert m.weighted(2,3)==14")
+        result = autoport.apply_guard(self.root, plan, fn, original, wrapper, self.verify_cmd(command), 10)
+        self.assertEqual(result["status"], "applied")
 
     def test_preview_does_not_import_module(self):
         self.file.write_text("raise RuntimeError('not imported during preview')\n" + SOURCE)

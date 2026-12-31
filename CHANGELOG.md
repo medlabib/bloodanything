@@ -2,6 +2,8 @@
 
 ## Unreleased — deterministic automatic porting
 
+- P13: Unroll statically bounded loops, lower fixed local collection snapshots and
+  scalar rebinding, inline pure local helpers, and guard builtin runtime overrides.
 - Add an AST-based pure Python integer autotranslator with overflow range analysis,
   read-only preview, deterministic corpus generation, real gate/fuzz/audit
   orchestration and explicit guarded cut-over with rollback.

@@ -19,3 +19,15 @@ for x, y in [(0, 0), (5, 4), (4, 5), (-2**31, 2**31-1), (2**31-1, 1),
     assert is_valid(x, y) is (0 <= x <= y)
     assert safe_ratio(x, y) == (x // y if x >= 0 and y > 0 else -1)
     assert select_min(x, y) == (x if x < y else y)
+
+import static_flow
+for x, y in [(0, 0), (3, -5), (-2**31, 2**31 - 1), (2**80, 2**81), (True, 4)]:
+    assert static_flow.weighted_loop(x, y) == x + 10 * y
+    assert static_flow.collection_snapshot(x, y) == 3 * (x + y) + 3
+    assert static_flow.local_helper(x, y) == 2 * (x + y)
+    assert static_flow.nested_loop(x, y) == x + 21 * y
+
+# A runtime global override must take the legacy path even after guarded apply.
+static_flow.range = lambda *args: (5,)
+assert static_flow.weighted_loop(2, 3) == 17
+del static_flow.range

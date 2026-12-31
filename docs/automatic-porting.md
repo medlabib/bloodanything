@@ -49,7 +49,7 @@ same scan/batch through `auto_port_project` (`project_root`, `verify`, `limit`,
 
 - A unique public, synchronous top-level Python definition, with one to six
   positional parameters annotated `int` and an `int` or `bool` return annotation.
-- Pure integer constants, immutable local assignments, explicit comparisons,
+- Pure integer constants, sequential local assignments and scalar augmented assignments, explicit comparisons,
   boolean combinations of comparisons, conditionals, conditional expressions in returns, and integer or boolean returns.
 - Addition, subtraction, multiplication and unary integer signs only when
   interval analysis proves that **every intermediate** fits signed i64.
@@ -58,7 +58,21 @@ same scan/batch through `auto_port_project` (`project_root`, `verify`, `limit`,
   are not silently converted into wrapping arithmetic or truncating division.
 - Inputs are exact Python ints in the signed 32-bit range. Range analysis
   includes a one-integer halo for the differential fuzzer's existing mutation.
-- All paths must return. Unsupported calls, loops, mutation, global reads,
+- Fixed-size local lists/tuples of proven scalar expressions, constant positive or
+  negative indices, and fixed-collection `len`. Collections are immutable SSA
+  snapshots; arbitrary mutation, slicing, dynamic indices, and collection inputs
+  or results are not supported.
+- Statically bounded `for` loops over fixed lists/tuples or literal-argument
+  `range` (up to 32 items per iterable and 1,024 lowered statements). Nested
+  bounded loops are allowed. Loop bodies may update local scalars; branch
+  writes to outer bindings, break/continue/return and loop else are refused.
+- Unannotated direct local single-expression helper functions without captures,
+  defaults, dynamic dispatch or nested calls are inlined with argument-specific
+  range proofs. Global helper calls remain unsupported.
+- `range` and `len` are accepted only when not statically shadowed; guarded apply
+  additionally checks the current module binding against the corresponding
+  trusted Python builtin. Runtime overrides fall back to the original body.
+- All paths must return. Unbounded loops, general calls, mutation, global reads,
   decorators, methods, defaults, generics, exceptions, dynamic typing, I/O,
   other languages and unproven arithmetic are refused with a reason.
 
